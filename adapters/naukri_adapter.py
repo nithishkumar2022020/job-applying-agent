@@ -16,11 +16,15 @@ from adapters.base_adapter import BaseAdapter
 class NaukriAdapter(BaseAdapter):
     async def can_handle(self, page: Page) -> bool:
         url = page.url.lower()
-        if "naukri.com" in url:
-            # Check if viewing a job listing or apply drawer is open
-            if "job-listings" in url or "jobs" in url:
-                return True
-            apply_btn = page.locator("button.apply-button, button:has-text('Apply'), div.drawer-wrapper").first
+        if "naukri.com" not in url:
+            return False
+        # 1. Drawer questionnaire is already open
+        drawer = page.locator("div.drawer-wrapper, div.chatbot_drawer, div[class*='drawer'], div.layer-content").first
+        if await drawer.is_visible():
+            return True
+        # 2. Specific job detail view with internal Apply button
+        if "job-listings" in url:
+            apply_btn = page.locator("button.apply-button, button:has-text('Apply'), button:has-text('Quick Apply')").first
             return await apply_btn.is_visible()
         return False
 

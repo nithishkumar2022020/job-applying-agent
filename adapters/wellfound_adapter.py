@@ -15,13 +15,15 @@ from adapters.base_adapter import BaseAdapter
 class WellfoundAdapter(BaseAdapter):
     async def can_handle(self, page: Page) -> bool:
         url = page.url.lower()
-        if "wellfound.com" in url or "angel.co" in url:
-            # Check if on a job page or modal is open
-            if "/jobs" in url or "/company" in url:
-                return True
-            modal = page.locator("div[role='dialog']:has-text('Apply'), textarea[name='note']").first
-            return await modal.is_visible()
-        return False
+        if "wellfound.com" not in url and "angel.co" not in url:
+            return False
+        # 1. Apply modal is already open
+        modal = page.locator("div[role='dialog']:has-text('Apply'), textarea[name='note']").first
+        if await modal.is_visible():
+            return True
+        # 2. Specific role with Apply button
+        btn = page.locator("button:has-text('Apply to position'), button[data-test='JobListingApplyButton']").first
+        return await btn.is_visible()
 
     async def find_and_click_apply(self, page: Page) -> bool:
         """Finds and clicks the primary Apply button on a Wellfound job listing."""

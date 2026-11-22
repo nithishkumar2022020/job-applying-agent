@@ -119,6 +119,10 @@ async def cmd_copilot(settings: dict, profile: dict, storage: ApplicationStore):
                     elif status == "SUBMITTED":
                         print(f"✅ Application submitted!")
                         last_processed_url = url
+                    else:
+                        msg = result.get("message") or status
+                        print(f"ℹ️ {result.get('job_title', 'Job')} at {result.get('company_name', 'Company')}: {msg}")
+                        last_processed_url = url
                     break
 
     except KeyboardInterrupt:

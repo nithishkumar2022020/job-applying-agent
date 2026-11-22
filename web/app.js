@@ -47,6 +47,10 @@ function switchTab(tab) {
     activeBtn.classList.remove("text-slate-400", "border-transparent");
     activeBtn.classList.add("text-emerald-400", "border-emerald-400");
   }
+
+  if (tab === "tracker") {
+    fetchApplications();
+  }
 }
 
 // WebSocket Live Telemetry
@@ -58,6 +62,10 @@ function initWebSocket() {
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
       appendTerminalLog(data.message, data.level);
+      if (data.level === "success" || data.message.includes("Autofilled") || data.message.includes("Submitted")) {
+        fetchApplications();
+        fetchStatus();
+      }
     };
 
     ws.onclose = () => {

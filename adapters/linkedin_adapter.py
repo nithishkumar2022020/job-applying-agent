@@ -13,8 +13,16 @@ from adapters.base_adapter import BaseAdapter
 
 class LinkedInAdapter(BaseAdapter):
     async def can_handle(self, page: Page) -> bool:
-        url = page.url
-        return "linkedin.com" in url
+        url = page.url.lower()
+        if "linkedin.com" not in url:
+            return False
+        # 1. Easy Apply modal is already open
+        modal = page.locator("div.jobs-easy-apply-modal, div[role='dialog']:has-text('Easy Apply')").first
+        if await modal.is_visible():
+            return True
+        # 2. Easy Apply button is visible on active job
+        btn = page.locator("button.jobs-apply-button:has-text('Easy Apply'), button:has-text('Easy Apply')").first
+        return await btn.is_visible()
 
     async def find_and_click_easy_apply(self, page: Page) -> bool:
         """Finds and clicks the Easy Apply button on a LinkedIn job details page."""

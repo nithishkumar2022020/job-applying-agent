@@ -87,16 +87,25 @@ class ApplicationStore:
             conn.commit()
 
     def has_applied(self, job_url: str, job_id: Optional[str] = None) -> bool:
+        """Checks if a job has already been submitted or is pending review."""
         with self._get_connection() as conn:
             cursor = conn.cursor()
             if job_id:
                 cursor.execute(
-                    "SELECT 1 FROM applications WHERE job_id = ? OR job_url = ?",
+                    """
+                    SELECT 1 FROM applications 
+                    WHERE (job_id = ? OR job_url = ?) 
+                    AND status IN ('SUBMITTED', 'AUTOFILLED_PENDING_REVIEW')
+                    """,
                     (job_id, job_url)
                 )
             else:
                 cursor.execute(
-                    "SELECT 1 FROM applications WHERE job_url = ?",
+                    """
+                    SELECT 1 FROM applications 
+                    WHERE job_url = ? 
+                    AND status IN ('SUBMITTED', 'AUTOFILLED_PENDING_REVIEW')
+                    """,
                     (job_url,)
                 )
             return cursor.fetchone() is not None

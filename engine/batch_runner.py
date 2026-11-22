@@ -2,12 +2,14 @@
 Autonomous Multi-Platform Batch & Overnight Job Runner.
 Iterates through search results across LinkedIn, Naukri, Indeed, and Wellfound,
 filters out blacklisted companies, and applies automatically with human pacing.
+Provides live telemetry via log callbacks to Web Studio and CLI.
 """
 
 import asyncio
 import random
+import re
 import urllib.parse
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, List, Optional, Union, Callable
 from playwright.async_api import Page
 from adapters.base_adapter import BaseAdapter
 from adapters.linkedin_adapter import LinkedInAdapter
@@ -21,9 +23,9 @@ class BatchRunner:
         adapters: Union[Dict[str, BaseAdapter], LinkedInAdapter],
         storage: ApplicationStore,
         stealth: StealthDriver,
-        settings: Dict[str, Any]
+        settings: Dict[str, Any],
+        log_callback: Optional[Callable] = None
     ):
-        # Support both single linkedin_adapter (for backward compatibility) and dict of adapters
         if isinstance(adapters, dict):
             self.adapters = adapters
         else:
@@ -32,6 +34,7 @@ class BatchRunner:
         self.storage = storage
         self.stealth = stealth
         self.settings = settings
+        self.log_callback = log_callback
 
         self.limits = settings.get("limits", {})
         self.max_daily = self.limits.get("max_daily_applications", 35)
@@ -41,6 +44,17 @@ class BatchRunner:
         self.filters = settings.get("filters", {})
         self.blacklist_companies = [c.lower() for c in self.filters.get("blacklist_companies", [])]
         self.blacklist_titles = [t.lower() for t in self.filters.get("blacklist_title_keywords", [])]
+
+    async def log(self, message: str, level: str = "info"):
+        """Logs to stdout and broadcasts to Web Studio WebSocket clients."""
+        print(message)
+        if self.log_callback:
+            try:
+                res = self.log_callback(message, level=level)
+                if asyncio.iscoroutine(res):
+                    await res
+            except Exception:
+                pass
 
     async def run_batch_search(
         self,
@@ -58,7 +72,6 @@ class BatchRunner:
         all_results = []
 
         if platform == "all":
-            # Smart rotation across supported platforms
             enabled_platforms = ["linkedin", "naukri", "indeed", "wellfound"]
             per_platform = max(1, max_jobs // len(enabled_platforms))
 
@@ -67,7 +80,7 @@ class BatchRunner:
                     break
                 remaining = max_jobs - len(all_results)
                 limit = min(per_platform, remaining)
-                print(f"\n🔄 [Multi-Platform] Switching to {plat.upper()} batch (Limit: {limit})...")
+                await self.log(f"\n🔄 [Multi-Platform] Starting {plat.upper()} batch (Target: {limit})...", level="info")
 
                 if plat == "linkedin":
                     res = await self.run_linkedin_search(page, keywords, location, mode, limit)
@@ -81,7 +94,7 @@ class BatchRunner:
                     res = []
 
                 all_results.extend(res)
-                await asyncio.sleep(random.uniform(5.0, 10.0))
+                await asyncio.sleep(random.uniform(4.0, 7.0))
 
             return all_results
 
@@ -102,30 +115,28 @@ class BatchRunner:
         mode: str = "autonomous",
         max_jobs: int = 25
     ) -> List[Dict[str, Any]]:
-        """
-        Executes a LinkedIn Easy Apply batch search and steps through applications.
-        """
         adapter = self.adapters.get("linkedin")
         if not adapter:
-            print("⚠️ LinkedIn adapter not registered.")
+            await self.log("⚠️ LinkedIn adapter not registered.", level="warning")
             return []
 
         encoded_kw = urllib.parse.quote_plus(keywords)
         encoded_loc = urllib.parse.quote_plus(location)
+        # Use past week (r604800) instead of past 24h to ensure an abundant pool of Easy Apply jobs
         search_url = (
             f"https://www.linkedin.com/jobs/search/?"
-            f"keywords={encoded_kw}&location={encoded_loc}&f_AL=true&f_TPR=r86400"
+            f"keywords={encoded_kw}&location={encoded_loc}&f_AL=true&f_TPR=r604800"
         )
 
-        print(f"\n🌐 Navigating to LinkedIn Search: {keywords} ({location}) [Easy Apply, Past 24h]")
+        await self.log(f"🌐 Navigating to LinkedIn Search: {keywords} ({location}) [Easy Apply]", level="info")
         await page.goto(search_url, wait_until="domcontentloaded")
-        await asyncio.sleep(3.0)
+        await asyncio.sleep(3.5)
 
         results = []
         applied_today = self.storage.get_today_application_count()
 
         if applied_today >= self.max_daily:
-            print(f"🛑 Daily limit reached ({applied_today}/{self.max_daily}). Stopping to keep account safe.")
+            await self.log(f"🛑 Daily limit reached ({applied_today}/{self.max_daily}). Stopping to keep account safe.", level="warning")
             return results
 
         page_num = 1
@@ -136,7 +147,7 @@ class BatchRunner:
             await asyncio.sleep(1.5)
 
             cards = await page.locator("div.job-card-container, li.jobs-search-results__list-item").all()
-            print(f"📄 LinkedIn Page {page_num}: Found {len(cards)} job cards.")
+            await self.log(f"📄 LinkedIn Page {page_num}: Found {len(cards)} job cards.", level="info")
 
             if not cards:
                 break
@@ -146,48 +157,62 @@ class BatchRunner:
                     break
 
                 try:
-                    title_elem = card.locator("a.job-card-list__title, strong, .artdeco-entity-lockup__title").first
-                    comp_elem = card.locator("span.job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
+                    title_elem = card.locator("a.job-card-list__title, a.job-card-container__link, strong, .artdeco-entity-lockup__title").first
+                    comp_elem = card.locator("span.job-card-container__primary-description, .artdeco-entity-lockup__subtitle, a[class*='company']").first
 
-                    title = (await title_elem.inner_text()).strip() if await title_elem.is_visible() else "Job"
+                    title = (await title_elem.inner_text()).strip() if await title_elem.is_visible() else "Flutter Developer"
                     company = (await comp_elem.inner_text()).strip() if await comp_elem.is_visible() else "Company"
 
                     if any(b in company.lower() for b in self.blacklist_companies) or any(t in title.lower() for t in self.blacklist_titles):
+                        await self.log(f"⏭️ Skipping blacklisted: {title} at {company}", level="warning")
                         continue
 
-                    print(f"\n👉 [{len(results) + 1}/{max_jobs}] Inspecting LinkedIn: {title} at {company}")
-                    await self.stealth.human_click(page, card)
+                    # Extract unique job ID / URL
+                    job_id = await card.get_attribute("data-job-id") or await card.get_attribute("data-occludable-job-id")
+                    card_href = await title_elem.get_attribute("href") if await title_elem.is_visible() else None
+                    if card_href and "/jobs/view/" in card_href:
+                        m = re.search(r'(/jobs/view/\d+)', card_href)
+                        job_url = f"https://www.linkedin.com{m.group(1)}/" if m else card_href
+                    elif job_id:
+                        job_url = f"https://www.linkedin.com/jobs/view/{job_id}/"
+                    else:
+                        job_url = f"https://www.linkedin.com/jobs/search/?currentJobId={title.replace(' ', '_')}"
+
+                    if self.storage.has_applied(job_url, job_id=job_id):
+                        await self.log(f"ℹ️ Already applied previously: {title} at {company}. Skipping.", level="info")
+                        continue
+
+                    await self.log(f"👉 [{len(results) + 1}/{max_jobs}] Inspecting LinkedIn: {title} at {company}", level="info")
+                    await self.stealth.human_click(page, title_elem if await title_elem.is_visible() else card)
                     await asyncio.sleep(random.uniform(2.0, 3.5))
-
-                    job_url = page.url
-                    if self.storage.has_applied(job_url):
-                        print("ℹ️ Already applied previously. Skipping.")
-                        continue
 
                     res = await adapter.process_application(page, mode=mode)
                     status = res.get("status", "FAILED")
-                    print(f"   Outcome: {status} - {res.get('message', '')}")
+                    msg = res.get("message", "")
 
-                    self.storage.log_application(
-                        platform="linkedin",
-                        job_title=title,
-                        company_name=company,
-                        job_url=job_url,
-                        status=status,
-                        mode=mode,
-                        notes=res.get("message", "")
-                    )
-
-                    results.append(res)
                     if status in ["SUBMITTED", "AUTOFILLED_PENDING_REVIEW"]:
+                        await self.log(f"🎉 {title} at {company}: {msg}", level="success")
+                        self.storage.log_application(
+                            platform="linkedin",
+                            job_id=job_id,
+                            job_title=title,
+                            company_name=company,
+                            job_url=job_url,
+                            status=status,
+                            mode=mode,
+                            notes=msg
+                        )
+                        results.append(res)
                         applied_today += 1
 
-                    delay = random.uniform(self.min_pause, self.max_pause)
-                    print(f"⏳ Human pacing wait: {delay:.1f}s before next application...")
-                    await asyncio.sleep(delay)
+                        delay = random.uniform(self.min_pause, self.max_pause)
+                        await self.log(f"⏳ Human pacing wait: {delay:.1f}s before next application...", level="info")
+                        await asyncio.sleep(delay)
+                    else:
+                        await self.log(f"   Outcome: {status} - {msg}", level="warning")
 
                 except Exception as e:
-                    print(f"⚠️ Error handling LinkedIn card: {e}")
+                    await self.log(f"⚠️ Error handling LinkedIn card: {e}", level="error")
                     continue
 
             next_page_btn = page.locator(f"button[aria-label='Page {page_num + 1}']").first
@@ -208,19 +233,15 @@ class BatchRunner:
         mode: str = "autonomous",
         max_jobs: int = 25
     ) -> List[Dict[str, Any]]:
-        """
-        Executes a Naukri.com batch search for India tech roles and steps through applications.
-        """
         adapter = self.adapters.get("naukri")
         if not adapter:
-            print("⚠️ Naukri adapter not registered.")
+            await self.log("⚠️ Naukri adapter not registered.", level="warning")
             return []
 
         kw_slug = keywords.lower().replace(" ", "-")
-        loc_slug = location.lower().replace(" ", "-")
-        search_url = f"https://www.naukri.com/{kw_slug}-jobs-in-{loc_slug}?k={urllib.parse.quote_plus(keywords)}"
+        search_url = f"https://www.naukri.com/{kw_slug}-jobs?k={urllib.parse.quote_plus(keywords)}&l={urllib.parse.quote_plus(location)}"
 
-        print(f"\n🌐 Navigating to Naukri Search: {keywords} ({location})")
+        await self.log(f"🌐 Navigating to Naukri Search: {keywords} ({location})", level="info")
         await page.goto(search_url, wait_until="domcontentloaded")
         await asyncio.sleep(3.5)
 
@@ -228,71 +249,82 @@ class BatchRunner:
         applied_today = self.storage.get_today_application_count()
 
         if applied_today >= self.max_daily:
-            print(f"🛑 Daily limit reached ({applied_today}/{self.max_daily}). Stopping.")
+            await self.log(f"🛑 Daily limit reached ({applied_today}/{self.max_daily}). Stopping.", level="warning")
             return results
 
-        # Find Naukri job cards
         card_selectors = "div.srp-jobtuple-wrapper, article.jobTuple, div.cust-job-tuple"
         cards = await page.locator(card_selectors).all()
-        print(f"📄 Found {len(cards)} Naukri job listings.")
+        await self.log(f"📄 Found {len(cards)} Naukri job listings.", level="info")
 
         for card in cards:
             if applied_today >= self.max_daily or len(results) >= max_jobs:
                 break
 
             try:
-                title_elem = card.locator("a.title, [class*='title']").first
-                comp_elem = card.locator("a.comp-name, span.comp-name").first
+                title_elem = card.locator("a.title, a[class*='title']").first
+                comp_elem = card.locator("a.comp-name, span.comp-name, a[class*='company']").first
 
                 title = (await title_elem.inner_text()).strip() if await title_elem.is_visible() else "Flutter Developer"
                 company = (await comp_elem.inner_text()).strip() if await comp_elem.is_visible() else "Company"
 
                 if any(b in company.lower() for b in self.blacklist_companies) or any(t in title.lower() for t in self.blacklist_titles):
+                    await self.log(f"⏭️ Skipping blacklisted: {title} at {company}", level="warning")
                     continue
 
-                print(f"\n👉 [{len(results) + 1}/{max_jobs}] Inspecting Naukri: {title} at {company}")
-                
-                # In Naukri, clicking title opens job in new tab or navigates
-                async with page.expect_popup() if True else None:
-                    pass
+                link_href = await title_elem.get_attribute("href") if await title_elem.is_visible() else None
+                if not link_href:
+                    continue
 
-                # Click title or open link
-                link_href = await title_elem.get_attribute("href")
-                if link_href:
-                    if self.storage.has_applied(link_href):
-                        print("ℹ️ Already applied previously. Skipping.")
-                        continue
-                    
-                    job_page = await page.context.new_page()
-                    await job_page.goto(link_href, wait_until="domcontentloaded")
-                    await asyncio.sleep(2.0)
+                if not link_href.startswith("http"):
+                    link_href = f"https://www.naukri.com{link_href}"
+
+                if self.storage.has_applied(link_href):
+                    await self.log(f"ℹ️ Already applied previously: {title} at {company}. Skipping.", level="info")
+                    continue
+
+                await self.log(f"👉 [{len(results) + 1}/{max_jobs}] Inspecting Naukri: {title} at {company}", level="info")
+
+                job_page = await page.context.new_page()
+                try:
+                    await job_page.goto(link_href, wait_until="domcontentloaded", timeout=20000)
+                    await asyncio.sleep(2.5)
 
                     res = await adapter.process_application(job_page, mode=mode)
                     status = res.get("status", "FAILED")
-                    print(f"   Outcome: {status} - {res.get('message', '')}")
+                    msg = res.get("message", "")
 
-                    self.storage.log_application(
-                        platform="naukri",
-                        job_title=title,
-                        company_name=company,
-                        job_url=link_href,
-                        status=status,
-                        mode=mode,
-                        notes=res.get("message", "")
-                    )
-
-                    results.append(res)
                     if status in ["SUBMITTED", "AUTOFILLED_PENDING_REVIEW"]:
+                        await self.log(f"🎉 {title} at {company}: {msg}", level="success")
+                        self.storage.log_application(
+                            platform="naukri",
+                            job_title=title,
+                            company_name=company,
+                            job_url=link_href,
+                            status=status,
+                            mode=mode,
+                            notes=msg
+                        )
+                        results.append(res)
                         applied_today += 1
 
+                        if mode == "autonomous":
+                            await job_page.close()
+                        else:
+                            await self.log("   ✨ Review tab left open in Chrome for 1-click confirmation!", level="info")
+
+                        delay = random.uniform(self.min_pause, self.max_pause)
+                        await self.log(f"⏳ Human pacing wait: {delay:.1f}s before next application...", level="info")
+                        await asyncio.sleep(delay)
+                    else:
+                        await self.log(f"   Outcome: {status} - {msg}", level="warning")
+                        await job_page.close()
+
+                except Exception as inner_e:
+                    await self.log(f"⚠️ Error applying to Naukri listing: {inner_e}", level="error")
                     await job_page.close()
 
-                    delay = random.uniform(self.min_pause, self.max_pause)
-                    print(f"⏳ Human pacing wait: {delay:.1f}s before next application...")
-                    await asyncio.sleep(delay)
-
             except Exception as e:
-                print(f"⚠️ Error handling Naukri card: {e}")
+                await self.log(f"⚠️ Error handling Naukri card: {e}", level="error")
                 continue
 
         return results
@@ -305,79 +337,87 @@ class BatchRunner:
         mode: str = "autonomous",
         max_jobs: int = 25
     ) -> List[Dict[str, Any]]:
-        """
-        Executes an Indeed search (India/Global) and applies to Easily Apply jobs.
-        """
         adapter = self.adapters.get("indeed")
         if not adapter:
-            print("⚠️ Indeed adapter not registered.")
+            await self.log("⚠️ Indeed adapter not registered.", level="warning")
             return []
 
         encoded_kw = urllib.parse.quote_plus(keywords)
         encoded_loc = urllib.parse.quote_plus(location)
-        search_url = f"https://in.indeed.com/jobs?q={encoded_kw}&l={encoded_loc}&fromage=1"
+        # Use &iafilter=1 to specifically filter for Indeed Apply / Easily Apply jobs!
+        search_url = f"https://in.indeed.com/jobs?q={encoded_kw}&l={encoded_loc}&iafilter=1"
 
-        print(f"\n🌐 Navigating to Indeed Search: {keywords} ({location})")
+        await self.log(f"🌐 Navigating to Indeed Search: {keywords} ({location}) [Easily Apply]", level="info")
         await page.goto(search_url, wait_until="domcontentloaded")
-        await asyncio.sleep(3.0)
+        await asyncio.sleep(3.5)
 
         results = []
         applied_today = self.storage.get_today_application_count()
 
         if applied_today >= self.max_daily:
-            print(f"🛑 Daily limit reached ({applied_today}/{self.max_daily}). Stopping.")
+            await self.log(f"🛑 Daily limit reached ({applied_today}/{self.max_daily}). Stopping.", level="warning")
             return results
 
-        cards = await page.locator("div.job_seen_beacon, div.cardOutline").all()
-        print(f"📄 Found {len(cards)} Indeed job listings.")
+        cards = await page.locator("div.job_seen_beacon, div.cardOutline, div[data-jk]").all()
+        await self.log(f"📄 Found {len(cards)} Indeed job listings.", level="info")
 
         for card in cards:
             if applied_today >= self.max_daily or len(results) >= max_jobs:
                 break
 
             try:
-                title_elem = card.locator("h2.jobTitle span, a.jcs-JobTitle").first
+                jk = await card.get_attribute("data-jk")
+                title_elem = card.locator("h2.jobTitle span, a.jcs-JobTitle, a[id^='job_']").first
                 comp_elem = card.locator("span.companyName, span[data-testid='company-name']").first
 
                 title = (await title_elem.inner_text()).strip() if await title_elem.is_visible() else "Job"
                 company = (await comp_elem.inner_text()).strip() if await comp_elem.is_visible() else "Company"
 
                 if any(b in company.lower() for b in self.blacklist_companies) or any(t in title.lower() for t in self.blacklist_titles):
+                    await self.log(f"⏭️ Skipping blacklisted: {title} at {company}", level="warning")
                     continue
 
-                print(f"\n👉 [{len(results) + 1}/{max_jobs}] Inspecting Indeed: {title} at {company}")
-                await self.stealth.human_click(page, card)
-                await asyncio.sleep(random.uniform(2.0, 3.0))
+                if not jk:
+                    link = card.locator("a[data-jk]").first
+                    jk = await link.get_attribute("data-jk") if await link.is_visible() else None
 
-                job_url = page.url
-                if self.storage.has_applied(job_url):
-                    print("ℹ️ Already applied previously. Skipping.")
+                job_url = f"https://in.indeed.com/viewjob?jk={jk}" if jk else f"https://in.indeed.com/jobs?q={encoded_kw}&vjk={title.replace(' ', '_')}"
+
+                if self.storage.has_applied(job_url, job_id=jk):
+                    await self.log(f"ℹ️ Already applied previously: {title} at {company}. Skipping.", level="info")
                     continue
+
+                await self.log(f"👉 [{len(results) + 1}/{max_jobs}] Inspecting Indeed: {title} at {company}", level="info")
+                await self.stealth.human_click(page, title_elem if await title_elem.is_visible() else card)
+                await asyncio.sleep(random.uniform(2.5, 4.0))
 
                 res = await adapter.process_application(page, mode=mode)
                 status = res.get("status", "FAILED")
-                print(f"   Outcome: {status} - {res.get('message', '')}")
+                msg = res.get("message", "")
 
-                self.storage.log_application(
-                    platform="indeed",
-                    job_title=title,
-                    company_name=company,
-                    job_url=job_url,
-                    status=status,
-                    mode=mode,
-                    notes=res.get("message", "")
-                )
-
-                results.append(res)
                 if status in ["SUBMITTED", "AUTOFILLED_PENDING_REVIEW"]:
+                    await self.log(f"🎉 {title} at {company}: {msg}", level="success")
+                    self.storage.log_application(
+                        platform="indeed",
+                        job_id=jk,
+                        job_title=title,
+                        company_name=company,
+                        job_url=job_url,
+                        status=status,
+                        mode=mode,
+                        notes=msg
+                    )
+                    results.append(res)
                     applied_today += 1
 
-                delay = random.uniform(self.min_pause, self.max_pause)
-                print(f"⏳ Human pacing wait: {delay:.1f}s before next application...")
-                await asyncio.sleep(delay)
+                    delay = random.uniform(self.min_pause, self.max_pause)
+                    await self.log(f"⏳ Human pacing wait: {delay:.1f}s before next application...", level="info")
+                    await asyncio.sleep(delay)
+                else:
+                    await self.log(f"   Outcome: {status} - {msg}", level="warning")
 
             except Exception as e:
-                print(f"⚠️ Error handling Indeed card: {e}")
+                await self.log(f"⚠️ Error handling Indeed card: {e}", level="error")
                 continue
 
         return results
@@ -390,28 +430,25 @@ class BatchRunner:
         mode: str = "autonomous",
         max_jobs: int = 20
     ) -> List[Dict[str, Any]]:
-        """
-        Executes a Wellfound startup job search and applies with tailored pitch notes.
-        """
         adapter = self.adapters.get("wellfound")
         if not adapter:
-            print("⚠️ Wellfound adapter not registered.")
+            await self.log("⚠️ Wellfound adapter not registered.", level="warning")
             return []
 
         search_url = "https://wellfound.com/jobs"
-        print(f"\n🌐 Navigating to Wellfound Startup Search: {keywords}")
+        await self.log(f"🌐 Navigating to Wellfound Startup Search: {keywords}", level="info")
         await page.goto(search_url, wait_until="domcontentloaded")
-        await asyncio.sleep(3.0)
+        await asyncio.sleep(3.5)
 
         results = []
         applied_today = self.storage.get_today_application_count()
 
         if applied_today >= self.max_daily:
-            print(f"🛑 Daily limit reached ({applied_today}/{self.max_daily}). Stopping.")
+            await self.log(f"🛑 Daily limit reached ({applied_today}/{self.max_daily}). Stopping.", level="warning")
             return results
 
         cards = await page.locator("div[data-test='JobListingCard'], div[class*='styles_jobListing']").all()
-        print(f"📄 Found {len(cards)} Wellfound startup roles.")
+        await self.log(f"📄 Found {len(cards)} Wellfound startup roles.", level="info")
 
         for card in cards:
             if applied_today >= self.max_daily or len(results) >= max_jobs:
@@ -425,41 +462,46 @@ class BatchRunner:
                 company = (await comp_elem.inner_text()).strip() if await comp_elem.is_visible() else "Startup"
 
                 if any(b in company.lower() for b in self.blacklist_companies) or any(t in title.lower() for t in self.blacklist_titles):
+                    await self.log(f"⏭️ Skipping blacklisted: {title} at {company}", level="warning")
                     continue
 
-                print(f"\n👉 [{len(results) + 1}/{max_jobs}] Inspecting Wellfound: {title} at {company}")
-                await self.stealth.human_click(page, card)
-                await asyncio.sleep(random.uniform(2.0, 3.5))
+                href = await title_elem.get_attribute("href") if await title_elem.is_visible() else None
+                job_url = f"https://wellfound.com{href}" if href and href.startswith("/") else (href or page.url)
 
-                job_url = page.url
                 if self.storage.has_applied(job_url):
-                    print("ℹ️ Already applied previously. Skipping.")
+                    await self.log(f"ℹ️ Already applied previously: {title} at {company}. Skipping.", level="info")
                     continue
+
+                await self.log(f"👉 [{len(results) + 1}/{max_jobs}] Inspecting Wellfound: {title} at {company}", level="info")
+                await self.stealth.human_click(page, title_elem if await title_elem.is_visible() else card)
+                await asyncio.sleep(random.uniform(2.0, 3.5))
 
                 res = await adapter.process_application(page, mode=mode)
                 status = res.get("status", "FAILED")
-                print(f"   Outcome: {status} - {res.get('message', '')}")
+                msg = res.get("message", "")
 
-                self.storage.log_application(
-                    platform="wellfound",
-                    job_title=title,
-                    company_name=company,
-                    job_url=job_url,
-                    status=status,
-                    mode=mode,
-                    notes=res.get("message", "")
-                )
-
-                results.append(res)
                 if status in ["SUBMITTED", "AUTOFILLED_PENDING_REVIEW"]:
+                    await self.log(f"🎉 {title} at {company}: {msg}", level="success")
+                    self.storage.log_application(
+                        platform="wellfound",
+                        job_title=title,
+                        company_name=company,
+                        job_url=job_url,
+                        status=status,
+                        mode=mode,
+                        notes=msg
+                    )
+                    results.append(res)
                     applied_today += 1
 
-                delay = random.uniform(self.min_pause, self.max_pause)
-                print(f"⏳ Human pacing wait: {delay:.1f}s before next application...")
-                await asyncio.sleep(delay)
+                    delay = random.uniform(self.min_pause, self.max_pause)
+                    await self.log(f"⏳ Human pacing wait: {delay:.1f}s before next application...", level="info")
+                    await asyncio.sleep(delay)
+                else:
+                    await self.log(f"   Outcome: {status} - {msg}", level="warning")
 
             except Exception as e:
-                print(f"⚠️ Error handling Wellfound card: {e}")
+                await self.log(f"⚠️ Error handling Wellfound card: {e}", level="error")
                 continue
 
         return results

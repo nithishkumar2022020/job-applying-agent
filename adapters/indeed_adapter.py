@@ -16,9 +16,14 @@ from adapters.base_adapter import BaseAdapter
 class IndeedAdapter(BaseAdapter):
     async def can_handle(self, page: Page) -> bool:
         url = page.url.lower()
-        if "indeed.com" in url or "indeed.co.in" in url:
-            if "viewjob" in url or "jobs" in url:
-                return True
+        if "indeed.com" not in url and "indeed.co.in" not in url:
+            return False
+        # 1. Indeed Apply modal is already active
+        modal = page.locator("div.ia-JobApplication, div[role='dialog']").first
+        if await modal.is_visible():
+            return True
+        # 2. Viewing a specific job with Apply Now or Easily Apply
+        if "viewjob" in url or "vjk=" in url:
             apply_btn = page.locator(
                 "button#indeedApplyButton, button[data-testid='indeedApplyButton'], button:has-text('Apply now'), button:has-text('Easily apply')"
             ).first

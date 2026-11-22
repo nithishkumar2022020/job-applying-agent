@@ -266,7 +266,7 @@ async def run_copilot_loop():
                     if status == "AUTOFILLED_PENDING_REVIEW":
                         await broadcast_log(f"🎉 Autofilled: {result.get('job_title')} at {result.get('company_name')}! Check Chrome to Submit.", level="success")
                         storage.log_application(
-                            platform=result.get("platform", "linkedin"),
+                            platform=result.get("platform", "job"),
                             job_title=result.get("job_title", "Job"),
                             company_name=result.get("company_name", "Company"),
                             job_url=url,
@@ -277,6 +277,19 @@ async def run_copilot_loop():
                         last_url = url
                     elif status == "SUBMITTED":
                         await broadcast_log(f"✅ Submitted application: {result.get('job_title')}", level="success")
+                        storage.log_application(
+                            platform=result.get("platform", "job"),
+                            job_title=result.get("job_title", "Job"),
+                            company_name=result.get("company_name", "Company"),
+                            job_url=url,
+                            status="SUBMITTED",
+                            mode="copilot",
+                            notes="Submitted via GUI Co-Pilot"
+                        )
+                        last_url = url
+                    else:
+                        msg = result.get("message") or status or "No apply form opened"
+                        await broadcast_log(f"ℹ️ {result.get('job_title', 'Job')} at {result.get('company_name', 'Company')}: {msg}", level="warning")
                         last_url = url
                     break
     except asyncio.CancelledError:
@@ -320,7 +333,7 @@ async def run_search_loop(platform: str, query: str, location: str, limit: int, 
         "ashby": AshbyAdapter(resolver, llm_router, stealth, storage, settings)
     }
 
-    batch_runner = BatchRunner(adapters_dict, storage, stealth, settings)
+    batch_runner = BatchRunner(adapters_dict, storage, stealth, settings, log_callback=broadcast_log)
 
     try:
         await batch_runner.run_batch_search(
