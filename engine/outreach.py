@@ -185,6 +185,16 @@ class OutreachStore:
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
                     approved_at TEXT, exported_at TEXT, export_count INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS outreach_reviews (
+                    id TEXT PRIMARY KEY, draft_id TEXT NOT NULL REFERENCES outreach_drafts(id),
+                    revision INTEGER NOT NULL, mode TEXT NOT NULL,
+                    status TEXT NOT NULL, body TEXT, error_code TEXT,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS outreach_review_events (
+                    id INTEGER PRIMARY KEY, review_id TEXT NOT NULL REFERENCES outreach_reviews(id),
+                    status TEXT NOT NULL, created_at TEXT NOT NULL
+                );
             """)
         self.db_path.chmod(0o600)
 
@@ -404,3 +414,92 @@ class OutreachStore:
                         suppressions=connection.execute("SELECT COUNT(*) FROM outreach_suppressions").fetchone()[0],
                         drafts=sum(counts.values()), statuses=counts,
                         eml_exports=connection.execute("SELECT COALESCE(SUM(export_count), 0) FROM outreach_drafts").fetchone()[0])
+
+    def _review(self, connection, review_id):
+        row = connection.execute("SELECT * FROM outreach_reviews WHERE id = ?", (review_id,)).fetchone()
+        if row is None:
+            raise OutreachError("review_not_found", "Review not found.", 404)
+        return dict(row)
+
+    def _review_event(self, connection, review_id, status):
+        connection.execute("INSERT INTO outreach_review_events (review_id, status, created_at) VALUES (?, ?, ?)",
+                           (review_id, status, timestamp()))
+
+    def _stale_reviews(self, connection):
+        rows = connection.execute("""SELECT review.id FROM outreach_reviews AS review
+            JOIN outreach_drafts AS draft ON draft.id = review.draft_id
+            WHERE review.status IN ('pending', 'ready') AND
+            (review.revision != draft.revision OR draft.status IN ('suppressed', 'rejected'))""").fetchall()
+        for row in rows:
+            connection.execute("UPDATE outreach_reviews SET status = 'stale', updated_at = ? WHERE id = ?",
+                               (timestamp(), row["id"]))
+            self._review_event(connection, row["id"], "stale")
+
+    def list_reviews(self):
+        with self._connection(write=True) as connection:
+            self._stale_reviews(connection)
+            reviews = [dict(row) for row in connection.execute("SELECT * FROM outreach_reviews ORDER BY created_at DESC, id LIMIT 100")]
+            for review in reviews:
+                review["events"] = [dict(row) for row in connection.execute(
+                    "SELECT status, created_at FROM outreach_review_events WHERE review_id = ? ORDER BY id", (review["id"],))]
+            return reviews
+
+    def start_review(self, draft_id, revision, mode, daily_limit):
+        with self._connection(write=True) as connection:
+            draft = self._draft(connection, draft_id)
+            self._revision(draft, revision)
+            self._allowed(connection, draft["recipient_email"])
+            if draft["status"] == "rejected":
+                raise OutreachError("draft_rejected", "Edit rejected drafts before requesting refinement.", 409)
+            self._stale_reviews(connection)
+            if connection.execute("SELECT 1 FROM outreach_reviews WHERE draft_id = ? AND status IN ('pending', 'ready')", (draft_id,)).fetchone():
+                raise OutreachError("review_pending", "Apply or discard the existing review first.", 409)
+            created = timestamp()
+            if mode == "cloud":
+                used = connection.execute("SELECT COUNT(*) FROM outreach_reviews WHERE mode = 'cloud' AND created_at >= ?",
+                                          (created[:10],)).fetchone()[0]
+                if not 1 <= daily_limit <= 20 or used >= daily_limit:
+                    raise OutreachError("request_limit", "Daily Gemini request cap reached. No call made.", 429)
+            review_id = uuid4().hex
+            connection.execute("""INSERT INTO outreach_reviews
+                (id, draft_id, revision, mode, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, ?)""",
+                               (review_id, draft_id, revision, mode, created, created))
+            self._review_event(connection, review_id, "pending")
+            return self._review(connection, review_id)
+
+    def finish_review(self, review_id, body=None, error_code=None):
+        with self._connection(write=True) as connection:
+            self._stale_reviews(connection)
+            review = self._review(connection, review_id)
+            if review["status"] != "pending":
+                return review
+            status = "failed" if error_code else "ready"
+            safe_code = error_code if error_code in ("unsafe_plan", "provider_failed", "llm_disabled", "refinement_boundary") else "provider_failed"
+            connection.execute("UPDATE outreach_reviews SET status = ?, body = ?, error_code = ?, updated_at = ? WHERE id = ?",
+                               (status, body, safe_code if error_code else None, timestamp(), review_id))
+            self._review_event(connection, review_id, status)
+            return self._review(connection, review_id)
+
+    def decide_review(self, review_id, revision, action):
+        if action not in ("apply", "discard"):
+            raise OutreachError("invalid_review_action", "Choose apply or discard.")
+        with self._connection(write=True) as connection:
+            review = self._review(connection, review_id)
+            draft = self._draft(connection, review["draft_id"])
+            if action == "apply":
+                self._revision(draft, revision)
+                self._allowed(connection, draft["recipient_email"])
+                if review["status"] != "ready" or review["revision"] != revision or draft["status"] == "rejected":
+                    raise OutreachError("review_conflict", "This proposal cannot be applied. Reload the review queue.", 409)
+                connection.execute("""UPDATE outreach_drafts SET body = ?, revision = revision + 1,
+                    status = 'draft', approved_at = NULL, updated_at = ? WHERE id = ?""",
+                                   (body_text(review["body"]), timestamp(), draft["id"]))
+                status = "applied"
+            else:
+                if type(revision) is not int or revision != review["revision"] or review["status"] not in ("pending", "ready", "failed", "stale"):
+                    raise OutreachError("review_conflict", "This proposal is already resolved or the revision is stale.", 409)
+                status = "discarded"
+            connection.execute("UPDATE outreach_reviews SET status = ?, updated_at = ? WHERE id = ?",
+                               (status, timestamp(), review_id))
+            self._review_event(connection, review_id, status)
+            return self._review(connection, review_id)

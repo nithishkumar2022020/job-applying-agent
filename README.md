@@ -4,6 +4,14 @@ A **standalone product on the `cold-mailing-bot` branch**, separate from the job
 
 **No email is sent.** Your sender identity belongs in the ignored private profile; the backend is **not connected** to Gmail. A Codex Gmail connector is not a reusable backend OAuth credential. There are no SMTP, background-send, bulk-mail, contact-harvesting, or automatic follow-up features.
 
+The first optional drafting increment adds **grounded organisation, not freeform humanization**:
+Gemini can order unchanged fact blocks, or a labelled non-AI local pass can space them for review.
+Proposals and transition history persist locally. Applying a proposal creates an unapproved revision;
+approval still only permits a manual `.eml` download, never submission or delivery.
+Cloud is **disabled by default**. See `docs/outreach.md` for explicit process-environment activation,
+fact-sharing consent and daily request caps. `.env` and inherited model settings are not loaded;
+no model is preselected, no credential connection is claimed, and no live Gemini call has been tested.
+
 ## Launch the standalone product
 
 From this checkout, using the existing dependency runtime without modifying it:
@@ -37,7 +45,7 @@ The contact library includes three separate **official recruiting-source referen
 
 - Public sample: `cold_mailer/config/profile.example.yaml` uses **Candidate Name / candidate@example.com**. Its example professional facts must be reviewed for your own situation; it contains no real sender identity.
 - Private override: `cold_mailer/config/profile.yaml`, or `COLD_MAILER_PROFILE=/absolute/path/profile.yaml`. This checkout already has the real sender and supplied professional facts in the ignored local override.
-- SQLite: `cold_mailer/data/outreach.db`, ignored by Git; no data is uploaded.
+- SQLite: `cold_mailer/data/outreach.db`, ignored by Git. No data is uploaded by default; explicitly enabled Gemini requests share only confirmed middle fact blocks after per-request consent.
 - Optional `COLD_MAILER_BASE_DIR` and `OUTREACH_DB_PATH` isolate local/test storage.
 - Exported `.eml` files and private profile overrides are ignored by Git. Back up private data intentionally; do not publish it with a static site.
 
@@ -55,7 +63,7 @@ Six months of full-time experience is always separate from internship experience
 ## Validation
 
 ```sh
-/Users/nithishkumarreddy/Documents/Codex/2026-11-17/bu/work/job-applying-agent/.venv/bin/python -m unittest discover -s tests -p 'test_outreach.py' -v
+/Users/nithishkumarreddy/Documents/Codex/2026-11-17/bu/work/job-applying-agent/.venv/bin/python -m unittest discover -s tests -v
 node --check cold_mailer/web/app.js
 ```
 

@@ -16,7 +16,7 @@ from api.outreach import create_outreach_router
 PRODUCT_DIR = Path(__file__).resolve().parent
 
 
-def create_app(base_dir=None, profile_loader=None, db_path=None):
+def create_app(base_dir=None, profile_loader=None, db_path=None, refinement_provider=None):
     base = Path(base_dir or os.environ.get("COLD_MAILER_BASE_DIR") or PRODUCT_DIR)
 
     def load_profile():
@@ -48,6 +48,7 @@ def create_app(base_dir=None, profile_loader=None, db_path=None):
         return response
 
     app.include_router(create_outreach_router(base_dir=base, profile_loader=load_profile,
+                                              refinement_provider=refinement_provider,
                                               db_path=db_path or os.environ.get("OUTREACH_DB_PATH") or base / "data/outreach.db"))
 
     @app.get("/api/health")

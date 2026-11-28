@@ -1,5 +1,102 @@
 # Correspond implementation and API contract
 
+## Bounded refinement increment (Gemini primary, off by default)
+
+Implemented: opt-in Gemini REST layout assistance, a clearly labelled local deterministic layout,
+protected fact-block validation, durable SQLite proposals and append-only review transition events,
+and a per-draft UI queue with comparison, apply and discard. Existing routes and export-only semantics
+are unchanged. **Approval does not submit an application or send an email.** Gmail OAuth, Gmail/SMTP
+delivery, approval-triggered submission, automatic follow-ups, background workers and provider
+failover are all deferred. No cloud request has been made to validate this increment.
+
+The inherited `config/settings.yaml` model and all inherited credentials are deliberately ignored.
+Its `gemini-2.0-flash` is retired; the adapter blocks Gemini 2.0 model IDs. There is no default model,
+automatic upgrade, `.env` loading, account connection or credential discovery. Set environment
+variables in the launching process only, after choosing a currently supported structured-output model
+and an acceptable budget:
+
+```sh
+export COLD_MAILER_LLM_PROVIDER=gemini
+export COLD_MAILER_LLM_MODEL='<explicit supported model ID>'
+export GEMINI_API_KEY='<your key, never commit it>'
+export COLD_MAILER_LLM_DAILY_LIMIT=1
+export COLD_MAILER_LLM_ENABLED=true
+```
+
+Do not enable cloud until cost and data-sharing terms are acceptable. No spend cap was supplied:
+cloud stays disabled in this checkout, with no model/key/limit configured. A request-count cap is
+**not a monetary cap**. The cap must be explicitly set from 1–20 requests per UTC day, across this
+database, counting failures, discarded/stale attempts and interrupted requests. Reservations are
+atomic before network access. Multiple databases bypass a shared cap; no global billing control is
+claimed. Each request has at most 8000 body characters, 40 blocks, one candidate, 1024 output tokens,
+a 15-second socket timeout and a 32 KiB response read limit. There are no retries or redirects.
+Provider error text, keys, endpoint response bodies and prompts are never returned or logged by
+this adapter. The status endpoint never returns the model, key or endpoint configuration.
+
+The injected adapter seam is `status()` plus `plan(blocks)`; Gemini is the only implemented remote
+adapter. Unknown provider selections disable cloud. OpenAI-compatible transport is deferred rather
+than introducing a second untested integration. Local mode works even when cloud configuration is
+missing or broken, but cloud failures never silently switch to a fake AI result.
+
+### Protected wording and human review
+
+This is a narrow humanizer-style **ordering and spacing pass**, not unconstrained rewriting,
+style imitation, an AI-detection bypass, or automated fact verification. Without a writing sample,
+the requested voice is professional, concise and neutral. The first two and final three paragraphs
+remain pinned and unchanged; only intervening paragraphs are eligible. Non-URL middle paragraphs
+are split at sentence boundaries into immutable blocks. Every block must appear exactly once, using
+strict integer IDs in a complete permutation and an allowlisted compact/spaced layout. No model
+prose, claims, rewritten subject, sender or recipient can be applied. The plain local renderer
+reconstructs text exclusively from saved blocks. Manual bodies shorter than six paragraphs or beyond
+the limits are rejected instead of falling back to unconstrained generation. Template shaping is a
+layout convention, not proof of factuality: manually entered falsehoods and embedded instructions
+can remain in preserved blocks. Review all claims and contextual meaning/order yourself.
+
+For each cloud request the user must confirm saved facts and explicitly consent to sharing **middle
+blocks**. The full profile, original subject, recipient/provenance and pinned greeting/signature/
+opt-out are not transmitted. Any personal data manually inserted into middle blocks *is* shared.
+Blocks are serialized as untrusted data, isolated from system instructions; there are no model tools
+or fetch operations. The structural validator is the enforcement boundary, not prompt compliance.
+
+### Refinement API
+
+All routes below use the existing strict, extra-forbidden payload handling, no-store responses and
+same-origin middleware. Credentials cannot be provided via JSON.
+
+- `GET /api/outreach/refinement`: sanitized `{provider,enabled,available,daily_limit,message}`.
+- `POST /api/outreach/drafts/{id}/refine`: `{revision:1,mode:"local",facts_confirmed:true}`;
+  cloud additionally needs `mode:"cloud",share_facts:true` and explicit enabled configuration.
+  Returns a proposal without changing the draft. Wrong types, missing confirmation and unknown fields
+  fail closed. Provider failures return a persisted proposal with `status:"failed"` and a safe code;
+  disabled configuration or consent failures return 503 without reserving a call.
+- `GET /api/outreach/reviews`: `{reviews:[...]}`, latest 100, with `id,draft_id,revision,mode,status,
+  body,error_code,created_at,updated_at,events`. Each event contains only status and timestamp.
+  Proposal bodies are private content in the existing protected local database, not diagnostic logs.
+- `POST /api/outreach/reviews/{id}/decide`: `{revision:1,action:"apply"}` or `action:"discard"`.
+  Applying requires a ready proposal tied to the exact current source revision and a nonsuppressed,
+  nonrejected draft. Apply atomically creates a new **unapproved** revision, even for identical output.
+  Separate exact-revision approval is still required before `.eml` export. No apply action sends.
+
+States: `pending → ready|failed|stale`, then `applied|discarded` as applicable. Draft edits, rejection
+and suppression make outstanding proposals stale on completion or the next queue read. Stale
+proposals cannot apply even before that read. One pending/ready proposal per draft is allowed.
+Double application and stale approvals fail with 409. The HTTP request performs generation
+synchronously outside a SQLite write transaction. On process interruption the durable pending row
+remains visible with an interrupted-request warning; explicitly discard it to unlock a new attempt.
+There is no automatic recovery/retry. Discarding an in-flight proposal does not cancel billing,
+but the late response cannot resurrect or apply it. Events are local review-workflow history, not
+a complete mail audit log or tamper-proof ledger.
+
+References: [Gemini generateContent REST](https://ai.google.dev/api/generate-content),
+[structured JSON output](https://ai.google.dev/gemini-api/docs/structured-output),
+[model deprecations](https://ai.google.dev/gemini-api/docs/deprecations).
+The [Humanizer reference](https://github.com/blader/humanizer/blob/main/SKILL.md) informed neutral
+wording and fact preservation only; no remote skill or code was installed or executed.
+
+Validation: `python -m unittest discover -s tests -v`, `node --check cold_mailer/web/app.js`,
+`git diff --check`; optional `python -m cold_mailer.check_ui` uses temporary synthetic storage and
+a short-lived, automatically stopped loopback test server. Do not run it against private storage.
+
 ## Product boundary
 
 Run `python -m cold_mailer.main --port 8021` from the `cold-mailing-bot` checkout. It serves its own UI at `http://127.0.0.1:8021/`, uses its own profile and SQLite database, and never imports the inherited root launcher or job-agent server. The only shared-looking Python namespaces are local implementation modules, `engine.outreach` and `api.outreach`; no job-site integration is mounted.

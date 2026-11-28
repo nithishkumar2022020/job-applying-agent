@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from engine.outreach import OutreachError, OutreachStore
+from engine.refinement import RefinementService
 
 
 class Payload(BaseModel):
@@ -54,6 +55,16 @@ class SuppressionCreate(Payload):
     reason: str = "Unsubscribe / do not contact"
 
 
+class RefinementRequest(DraftDecision):
+    mode: Literal["local", "cloud"] = "local"
+    facts_confirmed: bool
+    share_facts: bool = False
+
+
+class ReviewDecision(DraftDecision):
+    action: Literal["apply", "discard"]
+
+
 def api_error(error):
     return HTTPException(status_code=error.status_code, detail={"code": error.code, "message": error.message},
                          headers={"Cache-Control": "no-store"})
@@ -77,9 +88,10 @@ async def payload(request, model):
 
 
 def create_outreach_router(base_dir=None, profile_loader=None, db_path=None,
-                           default_sender_email=""):
+                           default_sender_email="", refinement_provider=None):
     base = Path(base_dir or os.environ.get("OUTREACH_BASE_DIR") or Path(__file__).resolve().parent.parent)
     store = OutreachStore(db_path or os.environ.get("OUTREACH_DB_PATH") or base / "data/outreach.db")
+    refinement = RefinementService(store, refinement_provider)
     router = APIRouter(prefix="/api/outreach", tags=["Local outreach drafts"])
 
     def load_profile():
@@ -113,6 +125,24 @@ def create_outreach_router(base_dir=None, profile_loader=None, db_path=None,
     @router.get("/contacts")
     async def contacts():
         return await call(lambda: {"contacts": store.list_contacts()})
+
+    @router.get("/refinement")
+    async def refinement_status():
+        return await call(refinement.provider.status)
+
+    @router.get("/reviews")
+    async def reviews():
+        return await call(lambda: {"reviews": store.list_reviews()})
+
+    @router.post("/reviews/{review_id}/decide")
+    async def decide_review(review_id: str, request: Request):
+        data = await payload(request, ReviewDecision)
+        return await call(store.decide_review, review_id, **data.model_dump())
+
+    @router.post("/drafts/{draft_id}/refine")
+    async def refine_draft(draft_id: str, request: Request):
+        data = await payload(request, RefinementRequest)
+        return await call(refinement.request, draft_id, **data.model_dump())
 
     @router.post("/contacts", status_code=201)
     async def create_contact(request: Request):

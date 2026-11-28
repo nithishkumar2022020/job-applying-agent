@@ -1,6 +1,6 @@
 'use strict';
 
-const state = { contacts: [], drafts: [], suppressions: [], sources: [], sourceReviewedAt: '', stats: {}, profile: {}, selected: null, dirty: false, view: 'drafts', pending: false };
+const state = { contacts: [], drafts: [], reviews: [], refinement: {}, suppressions: [], sources: [], sourceReviewedAt: '', stats: {}, profile: {}, selected: null, dirty: false, view: 'drafts', pending: false };
 const byId = identifier => document.getElementById(identifier);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"/></svg>`;
@@ -55,10 +55,11 @@ function post(path, data) {
 }
 
 async function refresh() {
-  const [contacts, drafts, suppressions, stats, profile, sources] = await Promise.all([
+  const [contacts, drafts, suppressions, stats, profile, sources, refinement, reviews] = await Promise.all([
     api('/api/outreach/contacts'), api('/api/outreach/drafts'), api('/api/outreach/suppressions'), api('/api/outreach/stats'), api('/api/profile'), api('/api/recruiting-sources'),
+    api('/api/outreach/refinement'), api('/api/outreach/reviews'),
   ]);
-  Object.assign(state, { contacts: contacts.contacts, drafts: drafts.drafts, suppressions: suppressions.suppressions, stats, profile, sources: sources.sources, sourceReviewedAt: sources.reviewed_at });
+  Object.assign(state, { contacts: contacts.contacts, drafts: drafts.drafts, reviews: reviews.reviews, refinement, suppressions: suppressions.suppressions, stats, profile, sources: sources.sources, sourceReviewedAt: sources.reviewed_at });
   if (!state.drafts.some(draft => draft.id === state.selected)) state.selected = state.drafts[0]?.id ?? null;
   byId('connectionAlert').hidden = true;
   render();
@@ -106,6 +107,9 @@ function renderDraftList() {
 
 function renderEditor() {
   state.dirty = false;
+  byId('factsConfirmed').checked = false;
+  byId('shareFacts').checked = false;
+  renderReviews();
   const draft = state.drafts.find(item => item.id === state.selected);
   if (!draft) {
     byId('editorPane').innerHTML = `<div class="editor-empty"><span class="empty-symbol">${icon('mail')}</span><span class="eyebrow">A CLEAN SLATE, A GOOD START</span><h3>Good conversations<br>begin with a little care.</h3><p>${state.contacts.some(contact => !contact.suppressed) ? 'Choose a welcome contact and a relevant role. Your profile will supply the facts, not the fiction.' : 'Add a welcome recruiting contact, then write an introduction that sounds like you.'}</p><button class="button primary" data-action="${state.contacts.some(contact => !contact.suppressed) ? 'new-draft' : 'add-contact'}">${state.contacts.some(contact => !contact.suppressed) ? 'Create your first introduction' : 'Add your first contact'}${icon('arrow')}</button></div>`;
@@ -118,6 +122,9 @@ function renderEditor() {
   byId('editorPane').innerHTML = `<div class="editor-heading"><div><span class="eyebrow">INDIVIDUAL INTRODUCTION</span><h3>${escapeHtml(draft.company)} · ${escapeHtml(draft.role)}</h3><small>Revision ${draft.revision} · ${draft.contact_kind === 'team' ? 'Team' : 'Recruiting'} enquiry</small></div><div>${badge(draft.status)}</div></div><form class="message-form" id="editorForm"><div class="header-fields"><div class="address-line"><span>To</span><span class="recipient-value">${escapeHtml(draft.recipient_email)}</span></div><label class="address-line"><span>From</span><input name="sender_email" type="email" value="${escapeHtml(draft.sender_email)}" required maxlength="254" aria-label="Sender email" ${suppressed ? 'disabled' : ''}></label><label class="address-line"><span>Name</span><input name="sender_name" value="${escapeHtml(draft.sender_name)}" maxlength="200" aria-label="Sender display name" ${suppressed ? 'disabled' : ''}></label><div class="address-line"><span>Source</span>${externalLink(draft.source_url, 'Review contact source')}</div>${draft.role_url ? `<div class="address-line"><span>Role</span>${externalLink(draft.role_url, 'Review listing')}</div>` : ''}</div><label class="subject-line"><span>SUBJECT</span><input name="subject" required maxlength="200" value="${escapeHtml(draft.subject)}" ${suppressed ? 'disabled' : ''}></label><label><span class="sr-only">Message body</span><textarea name="body" class="message-body" required maxlength="20000" ${suppressed ? 'disabled' : ''}>${escapeHtml(draft.body)}</textarea></label><div class="editor-footnote"><span id="saveStatus">Saved locally · ${readableDate(draft.updated_at)}</span><span>Plain text · ${draft.export_count} downloads</span></div></form><div class="approval-panel">${consent}${approved ? '<div class="approved-note">You approved this exact revision. Downloading creates a local email draft, not a sent message.</div>' : ''}${blocked ? `<div class="approved-note blocked-note">${blocked}</div>` : ''}${!approved && !suppressed && draft.status !== 'rejected' ? '<label class="checkbox-label"><input type="checkbox" id="reviewedCheckbox"><span>I reviewed this exact message, sender and recipient, and checked the recruiting source or explicit career-enquiry permission.</span></label>' : ''}<div class="editor-actions"><div><button type="button" class="button secondary" id="saveDraftButton" disabled>Save changes</button>${approved ? `<button type="button" class="button primary" id="downloadButton">${icon('download')}Download .eml</button>` : `<button type="button" class="button primary" id="approveButton" disabled>${icon('check')}Approve draft</button>`}</div><button type="button" class="button ghost" id="rejectButton" ${suppressed || draft.status === 'rejected' ? 'disabled' : ''}>Reject draft</button></div></div>`;
   byId('editorForm').addEventListener('input', () => {
     state.dirty = true;
+    byId('factsConfirmed').checked = false;
+    byId('shareFacts').checked = false;
+    renderReviews();
     byId('saveStatus').textContent = 'Unsaved changes · approval will reset';
     byId('saveDraftButton').disabled = false;
     if (byId('reviewedCheckbox')) byId('reviewedCheckbox').checked = false;
@@ -130,6 +137,52 @@ function renderEditor() {
   byId('approveButton')?.addEventListener('click', () => decideDraft('approve'));
   byId('rejectButton').addEventListener('click', () => decideDraft('reject'));
   byId('downloadButton')?.addEventListener('click', downloadDraft);
+}
+
+function renderReviews() {
+  byId('refinementStatus').textContent = state.refinement.message || 'Cloud unavailable; local layout only.';
+  const draft = state.drafts.find(item => item.id === state.selected);
+  const blocked = state.pending || state.dirty || !draft || ['rejected', 'suppressed'].includes(draft.status);
+  byId('localRefineButton').disabled = blocked || !byId('factsConfirmed').checked;
+  byId('cloudRefineButton').disabled = blocked || !byId('factsConfirmed').checked || !byId('shareFacts').checked || !state.refinement.available;
+  byId('reviewQueue').innerHTML = state.reviews.filter(review => review.draft_id === state.selected).map(review => {
+    const current = review.revision === draft?.revision && !['rejected', 'suppressed'].includes(draft?.status);
+    return `<article class="review-card"><h3>${review.mode === 'cloud' ? 'Gemini constrained layout' : 'Local deterministic layout · not AI'} · ${escapeHtml(review.status)}</h3><p>Source revision ${review.revision}${review.error_code ? ' · ' + escapeHtml(review.error_code) : ''}</p>${review.status === 'pending' ? '<p>Request in progress or interrupted. No background retry. Discard to unlock a new request.</p>' : ''}${review.body ? `<details><summary>Compare protected wording before applying</summary><h4>Current saved body</h4><pre>${escapeHtml(draft?.body)}</pre><h4>Proposal</h4><pre>${escapeHtml(review.body)}</pre></details>` : ''}<p class="small muted">${(review.events || []).map(event => escapeHtml(event.status)).join(' → ')}</p><div class="editor-actions">${review.status === 'ready' ? `<button class="button secondary" data-review="${escapeHtml(review.id)}" data-review-action="apply" ${blocked || !current ? 'disabled' : ''}>Apply as unapproved revision</button>` : ''}${['pending', 'ready', 'failed', 'stale'].includes(review.status) ? `<button class="button ghost" data-review="${escapeHtml(review.id)}" data-review-action="discard" ${state.pending ? 'disabled' : ''}>Discard proposal</button>` : ''}</div></article>`;
+  }).join('') || '<p>No refinement proposals for this introduction.</p>';
+}
+
+async function requestRefinement(mode) {
+  if (state.pending || state.dirty || !byId('factsConfirmed').checked) return;
+  const draft = state.drafts.find(item => item.id === state.selected);
+  if (!draft) return;
+  state.pending = true;
+  byId('editorForm').querySelectorAll('input, textarea').forEach(element => { element.disabled = true; });
+  renderReviews();
+  try {
+    const review = await post(`/drafts/${draft.id}/refine`, { revision: draft.revision, mode, facts_confirmed: true, share_facts: byId('shareFacts').checked });
+    await refresh();
+    toast(`Layout ${review.status}. Existing draft unchanged until you apply and reapprove.`);
+  } catch (error) { toast(error.message, true); }
+  finally {
+    state.pending = false;
+    const suppressed = state.drafts.find(item => item.id === state.selected)?.status === 'suppressed';
+    byId('editorForm')?.querySelectorAll('input, textarea').forEach(element => { element.disabled = suppressed; });
+    renderReviews();
+  }
+}
+
+async function decideReview(reviewId, action) {
+  if (state.pending || state.dirty) return;
+  const review = state.reviews.find(item => item.id === reviewId);
+  if (!review || (action === 'apply' && !window.confirm('Apply this protected-block proposal? Review and approve the new revision separately; no email is sent.'))) return;
+  state.pending = true;
+  renderReviews();
+  try {
+    await post(`/reviews/${review.id}/decide`, { revision: review.revision, action });
+    await refresh();
+    toast(action === 'apply' ? 'Applied without approval. Review the new revision before downloading.' : 'Proposal discarded.');
+  } catch (error) { toast(error.message, true); }
+  finally { state.pending = false; renderReviews(); }
 }
 
 function renderContacts() {
@@ -287,8 +340,10 @@ async function downloadDraft() {
 }
 
 document.addEventListener('click', event => {
+  if (state.pending) return;
   const button = event.target.closest('button');
   if (!button || button.disabled) return;
+  if (button.dataset.review) decideReview(button.dataset.review, button.dataset.reviewAction);
   if (button.dataset.view) switchView(button.dataset.view);
   if (button.dataset.close) byId(button.dataset.close).close();
   if (button.dataset.action === 'add-contact' && confirmDiscard()) openContact();
@@ -307,6 +362,10 @@ document.addEventListener('click', event => {
   }
 });
 byId('draftSearch').addEventListener('input', renderDraftList);
+byId('factsConfirmed').addEventListener('change', renderReviews);
+byId('shareFacts').addEventListener('change', renderReviews);
+byId('localRefineButton').addEventListener('click', () => requestRefinement('local'));
+byId('cloudRefineButton').addEventListener('click', () => requestRefinement('cloud'));
 byId('statusFilter').addEventListener('change', renderDraftList);
 byId('contactSearch').addEventListener('input', renderContacts);
 byId('addressType').addEventListener('change', updatePermissionFields);
@@ -317,5 +376,5 @@ byId('refreshButton').addEventListener('click', async () => {
   if (state.pending || !confirmDiscard()) return;
   try { await refresh(); toast('Local workspace refreshed.'); } catch (error) { connectionError(error); }
 });
-window.addEventListener('beforeunload', event => { if (state.dirty) { event.preventDefault(); event.returnValue = ''; } });
+window.addEventListener('beforeunload', event => { if (state.dirty || state.pending) { event.preventDefault(); event.returnValue = ''; } });
 refresh().catch(connectionError);
