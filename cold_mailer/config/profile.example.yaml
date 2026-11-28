@@ -1,0 +1,23 @@
+personal:
+  full_name: Candidate Name
+  email: candidate@example.com
+education:
+  degree: Bachelor of Technology
+  field_of_study: Electronics and Communication Engineering
+  graduation_year: 2025
+career_details:
+  target_roles:
+    - Generative AI Engineer
+    - Python Backend Engineer
+  current_notice_period_days: 0
+skills_and_experience:
+  full_time_months: 6
+  total_years_experience: 0.5
+  internship_months_minimum: 6
+  skills:
+    - Python
+    - RAG
+    - FastAPI
+    - PyTorch
+    - LangChain
+    - Docker

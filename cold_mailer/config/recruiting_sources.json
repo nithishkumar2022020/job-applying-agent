@@ -1,0 +1,45 @@
+{
+  "reviewed_at": "2026-11-28T01:41:11Z",
+  "scope": "Official career pages that explicitly invite recruitment email. These references are not imported contacts, verified vacancies, or guaranteed profile matches. Review the current source before adding a contact.",
+  "sources": [
+    {
+      "id": "xrise-careers",
+      "company": "XRISE AI",
+      "email": "career@xriseai.com",
+      "address_type": "corporate_recruiting",
+      "contact_kind": "recruiting",
+      "source_type": "published",
+      "source_url": "https://www.xriseai.com/career",
+      "source_note": "The official careers page invites resumes at this address and associates it with listed engineering opportunities in Jammu.",
+      "invitation_summary": "Explicit invitation to email a resume for recruitment.",
+      "role_context": "Full Stack Web Developer; Jammu, India.",
+      "fit_warnings": ["Company size, salary, exact experience eligibility and on-site/hybrid arrangement need verification.", "An available engineering role is not automatically a GenAI role or a confirmed match."]
+    },
+    {
+      "id": "live2-careers",
+      "company": "Live2.ai",
+      "email": "careers@live2.ai",
+      "address_type": "corporate_recruiting",
+      "contact_kind": "recruiting",
+      "source_type": "published",
+      "source_url": "https://live2.ai/careers",
+      "source_note": "The official careers page accepts emailed resumes and explicitly invites enquiries even when a suitable role is not listed.",
+      "invitation_summary": "Recruitment email is explicitly welcomed; include the role, resume and a short introduction.",
+      "role_context": "AI and engineering opportunities; Bengaluru headquarters.",
+      "fit_warnings": ["Some roles may be remote; confirm hybrid/on-site availability before proceeding.", "Current vacancy, fresher eligibility, minimum INR 5 LPA salary and company size are not verified."]
+    },
+    {
+      "id": "nexshift-careers",
+      "company": "Nexshift.ai",
+      "email": "hr@nexshift.ai",
+      "address_type": "corporate_recruiting",
+      "contact_kind": "recruiting",
+      "source_type": "published",
+      "source_url": "https://nexshift.ai/careers/",
+      "source_note": "The official careers page invites emailed resumes and general recruitment introductions at this HR address.",
+      "invitation_summary": "An explicit resume invitation includes candidates who do not see their role listed.",
+      "role_context": "AI Voice Engineer; Bengaluru, hybrid. General career enquiries are also invited.",
+      "fit_warnings": ["The listed AI Voice Engineer role asks for 3+ years and is not a six-month-experience match.", "Only enquire about junior opportunities if relevant; do not claim the senior requirement is met.", "Salary and company-size eligibility remain unverified."]
+    }
+  ]
+}

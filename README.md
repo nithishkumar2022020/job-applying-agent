@@ -1,97 +1,70 @@
-# 🤠 Wrangler - Stealth AI Job Applying Agent
+# Correspond — private recruitment outreach studio
 
-**Wrangler** is an undetectable, high-availability, zero-cost job application assistant designed for software engineers. Modeled after **LandOffer.ai** and the stealth browser automation framework.
+A **standalone product on the `cold-mailing-bot` branch**, separate from the job-search dashboard. Prepare factual, individual recruitment introductions, review each draft, approve its exact revision, and download an `.eml` draft for manual use.
 
----
+**No email is sent.** Your sender identity belongs in the ignored private profile; the backend is **not connected** to Gmail. A Codex Gmail connector is not a reusable backend OAuth credential. There are no SMTP, background-send, bulk-mail, contact-harvesting, or automatic follow-up features.
 
-## ⚡ Key Highlights
+## Launch the standalone product
 
-1. **Undetectable (No Robot Browser):** Connects to your **genuine Google Chrome instance via Chrome DevTools Protocol (CDP)** using your everyday profile. All active logins (LinkedIn, Google, Naukri, Greenhouse) and anti-bot trust scores are preserved—zero CAPTCHAs and zero login screens.
-2. **Humanized Typing & Motion:** Gaussian keystroke jitter (45–120ms), punctuation micro-pauses, smooth trackpad-style scrolling, and randomized click offsets.
-3. **High-Availability Zero-Cost AI Layer:**
-   - **85% Deterministic Rules (0 tokens):** First/last name, phone, email, links, work auth, CTC, experience years mapped with 100% precision without making any API calls.
-   - **Dual Free-Tier Failover:** Uses **Google Gemini 2.0 Flash** (15 RPM / 1M TPM free) as primary, with automatic failover to **Groq Cloud Llama 3.3 70B** (30 RPM free).
-   - **Semantic SQLite Q&A Cache:** Answers to repeated screening questions are saved locally, ensuring zero redundant API calls.
-4. **Dual Operating Modes:**
-   - **LandOffer Co-Pilot Mode:** As you browse jobs, it detects application forms, autofills everything, attaches your resume, and **pauses with the Submit button highlighted in green** for your 1-click review.
-   - **Overnight Autonomous Batch Mode:** Searches LinkedIn for matching titles, filters out blacklisted companies, steps through applications, respects daily limits (e.g., 35/day), and logs everything.
-5. **Multi-Platform Support:**
-   - LinkedIn Easy Apply (multi-step stepper)
-   - Greenhouse ATS (`boards.greenhouse.io`)
-   - Lever ATS (`jobs.lever.co`)
-   - Ashby ATS (`jobs.ashbyhq.com`)
+From this checkout, using the existing dependency runtime without modifying it:
 
----
-
-## 🚀 Quickstart Guide
-
-### Step 1: Install Dependencies
-Create/activate your virtual environment and install dependencies:
-```bash
-cd job_apply_agent
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-playwright install chromium
+```sh
+/Users/nithishkumarreddy/Documents/Codex/2026-11-17/bu/work/job-applying-agent/.venv/bin/python -m cold_mailer.main --port 8021
 ```
 
-### Step 2: Set Free AI API Keys (Optional but Recommended)
-Set your free tier API keys in your terminal or `.zshrc` / `.bashrc`:
-```bash
-# Get free key from https://aistudio.google.com/
-export GEMINI_API_KEY="your-gemini-api-key"
+Open **http://127.0.0.1:8021**. The launcher only accepts loopback hosts.
 
-# (Optional fallback) Get free key from https://console.groq.com/
-export GROQ_API_KEY="your-groq-api-key"
-```
-*(Note: If no API keys are provided, the agent falls back to deterministic rules + smart profile heuristics!)*
+**Do not run the inherited root `main.py` or `api/server.py`.** Those are legacy job-application code, not entrypoints for this product. Existing job-site workflows and hosting configuration do not deploy Correspond.
 
-### Step 3: Add Your Resume
-Place your PDF resume inside the `resumes/` folder:
-```bash
-cp /path/to/my_resume.pdf job_apply_agent/resumes/resume.pdf
-```
+The inherited GitHub Pages job is guarded to run only for `main` or `master`, including manual dispatches. It cannot deploy the legacy site from `cold-mailing-bot`. No public publishing of Correspond is configured or authorized.
 
-### Step 4: Launch Chrome with Remote Debugging
-Run the launcher script to open your genuine Chrome profile with CDP enabled on port 9222:
-```bash
-bash scripts/launch_chrome.sh
-```
-Log in to LinkedIn or your target job portals in this window if not already logged in.
+For a fresh environment, the standalone product only needs `fastapi`, `uvicorn`, `pydantic>=2`, and `pyyaml`; tests also need `httpx`. No browser, LLM key, Gmail password, or Google permissions are needed.
 
----
+## Workflow
 
-## 💻 Running the Agent
+1. Add a supplied or published recruiting/team contact with its source URL.
+2. Personal addresses additionally require an explicit career-enquiry consent note and permission-evidence URL. A public email address alone is not permission.
+3. Create a role-specific introduction from your reviewed professional profile.
+4. Preview and edit the exact message, then explicitly approve that revision.
+5. Download its `.eml` draft. Export is not delivery. Opening an `.eml` does not guarantee every mail client treats it as an editable draft.
+6. Add unsubscribe/do-not-contact requests to the suppression registry. Suppression blocks future drafts, approval, and downloads for that address.
 
-### Mode A: LandOffer Co-Pilot (Autofill & 1-Click Review)
-Watches your active Chrome tab. When you navigate to any LinkedIn Easy Apply, Greenhouse, Lever, or Ashby job, it automatically fills the form and highlights the Submit button:
-```bash
-python main.py copilot
-```
+No contacts are seeded, generated, scraped or guessed. Provenance and permission are supplied attestations, not automatically verified; review the source yourself before approval.
 
-### Mode B: Overnight Autonomous Batch Mode
-Searches LinkedIn for fresh jobs, filters recruiters, fills answers, and submits automatically:
-```bash
-python main.py search --query "Flutter Developer" --location "Remote" --limit 25
-```
-Or for local roles:
-```bash
-python main.py search --query "Mobile Engineer" --location "Hyderabad" --limit 20
+The contact library includes three separate **official recruiting-source references**, not imported contacts. Each has an explicit career-email invitation, source link and profile-fit warnings. **Review & add** still requires your confirmation; no email goes out.
+
+## Configuration and private data
+
+- Public sample: `cold_mailer/config/profile.example.yaml` uses **Candidate Name / candidate@example.com**. Its example professional facts must be reviewed for your own situation; it contains no real sender identity.
+- Private override: `cold_mailer/config/profile.yaml`, or `COLD_MAILER_PROFILE=/absolute/path/profile.yaml`. This checkout already has the real sender and supplied professional facts in the ignored local override.
+- SQLite: `cold_mailer/data/outreach.db`, ignored by Git; no data is uploaded.
+- Optional `COLD_MAILER_BASE_DIR` and `OUTREACH_DB_PATH` isolate local/test storage.
+- Exported `.eml` files and private profile overrides are ignored by Git. Back up private data intentionally; do not publish it with a static site.
+
+On a fresh checkout, create the private override before launch, then edit its sender and professional facts locally:
+
+```sh
+cp -n cold_mailer/config/profile.example.yaml cold_mailer/config/profile.yaml
+chmod 600 cold_mailer/config/profile.yaml
 ```
 
-### Check Application History & Stats
-```bash
-python main.py status
+Do not overwrite an existing private profile, commit it, or put real sender details back into the sample or source-code defaults. The existing local override takes precedence automatically; the public sample is only a fallback for an unconfigured checkout.
+
+Six months of full-time experience is always separate from internship experience. Missing qualifications, achievements, institutions, company claims, and salary figures are omitted rather than invented.
+
+## Validation
+
+```sh
+/Users/nithishkumarreddy/Documents/Codex/2026-11-17/bu/work/job-applying-agent/.venv/bin/python -m unittest discover -s tests -p 'test_outreach.py' -v
+node --check cold_mailer/web/app.js
 ```
 
-### Test Intelligence Engine & AI Failover
-```bash
-python main.py test-ai
+Optional isolated desktop/mobile browser regression (requires Playwright plus a Chromium runtime):
+
+```sh
+/Users/nithishkumarreddy/Documents/Codex/2026-11-17/bu/work/job-applying-agent/.venv/bin/python -m cold_mailer.check_ui
 ```
 
----
+If the matching browser runtime is not installed, set `CORRESPOND_BROWSER_EXECUTABLE` to an existing Chromium executable instead of modifying the shared virtual environment. The browser test uses a temporary database and synthetic contacts; it never changes your product data. Its screenshots are written under ignored `cold_mailer/data/checks/`.
 
-## 🛠️ Configuration
-
-Edit `config/profile.yaml` to update your personal details, target roles, experience numbers, and CTC expectations.
-Edit `config/settings.yaml` to adjust daily application limits, pacing delays, and company blacklists.
+See `docs/outreach.md` for the API contract, approval rules, security boundaries, and limitations.

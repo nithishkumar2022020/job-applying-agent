@@ -25,3 +25,14 @@ data/*.txt
 .env
 .env.*
 !.env.example
+
+# Correspond standalone product: private state and exports
+cold_mailer/data/
+cold_mailer/config/profile.yaml
+cold_mailer/*.log
+*.eml
+config/profile.yaml
+profile.json
+resumes/*.pdf
+private-apply-profile*.json
+data/*.db-*
