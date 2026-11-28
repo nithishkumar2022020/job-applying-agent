@@ -1,22 +1,26 @@
 import io
 import json
 import unittest
+import tempfile
+import struct
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 from engine.apply_profile import export_apply_profile, extension_archive, EXTENSION_FILES
+from engine.discovery import DiscoveryStore
 
 
 class ApplyProfileTests(unittest.TestCase):
     def test_only_known_fields_and_fractional_experience_are_exported(self):
-        profile = {'personal': {'first_name': 'Fixture', 'email': 'fixture@example.invalid', 'address_line1': 'private address'},
+        profile = {'personal': {'first_name': 'Fixture', 'email': 'fixture@example.invalid', 'address_line1': 'Fixture address'},
                    'career_details': {'current_notice_period_days': 0, 'minimum_ctc_inr': 500000, 'expected_ctc_inr': None},
                    'skills_and_experience': {'total_years_experience': 0.5, 'internship_months_minimum': 6},
                    'education': {'graduation_year': 2025}, 'demographics': {'gender': 'private'}}
         result = export_apply_profile(profile)
         self.assertEqual(result['fields']['notice_days'], '0')
         self.assertEqual(result['fields']['full_time_years'], '0.5')
+        self.assertEqual(result['fields']['address_line1'], 'Fixture address')
         self.assertNotIn('salary', json.dumps(result))
         self.assertNotIn('internship', json.dumps(result))
         self.assertNotIn('private', json.dumps(result))
@@ -26,6 +30,10 @@ class ApplyProfileTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
             self.assertEqual(set(zipped.namelist()), {'review-and-fill/' + filename for filename in EXTENSION_FILES})
             manifest = json.loads(zipped.read('review-and-fill/manifest.json'))
+            for size, filename in manifest['icons'].items():
+                content = zipped.read('review-and-fill/' + filename)
+                self.assertEqual(content[:8], b'\x89PNG\r\n\x1a\n')
+                self.assertEqual(struct.unpack('>II', content[16:24]), (int(size), int(size)))
         self.assertEqual(set(manifest['permissions']), {'activeTab', 'scripting', 'storage'})
         self.assertNotIn('host_permissions', manifest)
         self.assertNotIn('content_scripts', manifest)
@@ -34,7 +42,7 @@ class ApplyProfileTests(unittest.TestCase):
     def test_download_endpoints_are_private_and_do_not_enable_submission(self):
         from fastapi.testclient import TestClient
         import api.server as server
-        with patch.object(server, 'load_profile', return_value={'personal': {'first_name': 'Fixture'}}):
+        with tempfile.TemporaryDirectory() as directory, patch.object(server, 'discovery', DiscoveryStore(Path(directory) / 'jobs.db')), patch.object(server, 'load_profile', return_value={'personal': {'first_name': 'Fixture'}}):
             with TestClient(server.app) as client:
                 response = client.get('/api/apply-assistant/profile')
                 self.assertEqual(response.json()['fields']['first_name'], 'Fixture')

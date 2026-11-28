@@ -4,6 +4,8 @@ import hashlib
 import json
 import re
 import sqlite3
+import time
+import uuid
 import os
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -16,6 +18,7 @@ from engine.company_feeds import CONNECTORS, contains_term, result_for, SourceRe
 from engine.geography import locate_cities
 from engine.job_evidence import role_sections, skill_evidence, experience_evidence, workplace_evidence, annual_compensation, evidence, parse_date
 from engine.job_identity import scope_key, job_identity, decorate
+from engine.events import EventLog
 
 CATEGORIES = ['product', 'mnc', 'fintech', 'private_equity', 'mid_size', 'public_sector', 'small', 'startup', 'unknown']
 ASSESSMENT_VERSION = 10
@@ -309,6 +312,7 @@ class DiscoveryStore:
 
 def scan_sources(base_dir, store, profile, stop=None, notify=None, source_config=None):
     stop = stop or Event()
+    logs, run_id = EventLog(store), uuid.uuid4().hex[:12]
     sources = source_config if source_config is not None else json.loads((Path(base_dir) / 'config/discovery_sources.json').read_text())['sources']
     enabled = [source for source in sources if source.get('enabled')]
     deferred_sources = 0
@@ -322,11 +326,13 @@ def scan_sources(base_dir, store, profile, stop=None, notify=None, source_config
             cooldown_hours = 168 if restricted else 6
             if check.get('status') == 'error' and checked and (datetime.now(timezone.utc)-checked).total_seconds() < cooldown_hours * 3600:
                 deferred_sources += 1
+                logs.write('Source deferred under failure/access cooldown; cached records retained', 'warning', 'discovery', source['name'], run_id)
             else:
                 ready.append(source)
         enabled = ready
     enabled.sort(key=lambda source: CATEGORIES.index(source.get('category', 'unknown')) if source.get('category', 'unknown') in CATEGORIES else len(CATEGORIES))
-    scan = dict(started_at=now(), status='running', completed=0, total=len(enabled), fetched=0, failed=0, deferred_sources=deferred_sources, worker_pid=os.getpid())
+    scan = dict(started_at=now(), status='running', completed=0, total=len(enabled), fetched=0, failed=0, deferred_sources=deferred_sources, worker_pid=os.getpid(), run_id=run_id)
+    logs.write('Discovery run started; found listings are not automatically eligible matches', category='discovery', run_id=run_id, details=dict(total=len(enabled), deferred=deferred_sources))
     checks = store.meta('sources') or {}
     store.meta('scan', scan)
     store.meta('scan_stop', False)
@@ -335,6 +341,10 @@ def scan_sources(base_dir, store, profile, stop=None, notify=None, source_config
             stop.set()
         if stop.is_set():
             break
+        source_started = time.monotonic()
+        scan.update(current_source=source['name'], source_started_at=now())
+        store.meta('scan', scan)
+        logs.write('Fetching employer listing feed', category='discovery', source=source['name'], run_id=run_id)
         try:
             jobs = result_for(source, CONNECTORS[source['kind']](source))
             observed_at = store.save_source(source, jobs, profile)
@@ -346,16 +356,20 @@ def scan_sources(base_dir, store, profile, stop=None, notify=None, source_config
                                           homepage=source.get('homepage'), coverage=coverage, last_observed_at=observed_at,
                                           error='; '.join(jobs.errors)[:1200] or (f'{jobs.deferred_count} descriptions deferred; metadata retained' if jobs.deferred_count else None))
             message = f"{source['name']}: saved {len(jobs)} listings; eligible/review jobs now visible."
+            logs.write('Partial source coverage; metadata/cache retained. ' + (checks[source['name']].get('error') or '') if partial else 'Source fetched and saved; eligibility assessed separately',
+                       'warning' if partial else 'success', 'discovery', source['name'], run_id,
+                       dict(fetched=len(jobs), details=jobs.fetched_detail_count, deferred=jobs.deferred_count, duration_seconds=round(time.monotonic()-source_started, 2)))
         except Exception as error:
             scan['failed'] += 1
             checks[source['name']] = dict(status='error', error=str(error)[:600], checked_at=now(), category=source.get('category'), homepage=source.get('homepage'))
             message = f"{source['name']}: source failed ({error}); cached listings retained, not verified this scan."
+            logs.write(message, 'error', 'discovery', source['name'], run_id, dict(duration_seconds=round(time.monotonic()-source_started, 2)))
         scan['completed'] += 1
         store.meta('sources', checks)
         store.meta('scan', scan)
         if notify:
             notify(message)
-    scan.update(status='stopped' if stop.is_set() else 'complete', finished_at=now())
+    scan.update(status='stopped' if stop.is_set() else 'complete', finished_at=now(), current_source=None, source_started_at=None)
     store.meta('scan', scan)
     history = store.meta('scan_history') or []
     entry = {key: value for key, value in scan.items() if key != 'worker_pid'}
@@ -363,6 +377,8 @@ def scan_sources(base_dir, store, profile, stop=None, notify=None, source_config
     history = [item for item in history if item.get('started_at') != entry['started_at']]
     store.meta('scan_history', (history + [entry])[-20:])
     snapshot = store.snapshot(profile)
+    logs.write('Discovery stopped cooperatively' if stop.is_set() else 'Discovery run completed', 'warning' if stop.is_set() or scan['failed'] else 'success', 'discovery', run_id=run_id,
+               details=dict(completed=scan['completed'], total=scan['total'], fetched=scan['fetched'], failed=scan['failed'], candidates=snapshot['counts']['candidates'], excluded=snapshot['counts']['excluded']))
     snapshot['scan'] = {key: value for key, value in snapshot['scan'].items() if key != 'worker_pid'}
     registry_path = Path(base_dir) / 'config/discovery_sources.json'
     snapshot['registry'] = json.loads(registry_path.read_text())['sources'] if registry_path.exists() else sources

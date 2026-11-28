@@ -153,6 +153,15 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         await self.engine.tick(CLOCK)
         self.scan.assert_not_awaited()
 
+    async def test_long_source_warning_is_emitted_once(self):
+        self.engine.busy = lambda: True
+        self.store.meta('scan', dict(status='running', run_id='fixture', current_source='Fixture source', source_started_at=(CLOCK-timedelta(minutes=6)).isoformat()))
+        await self.engine.tick(CLOCK)
+        await self.engine.tick(CLOCK + timedelta(seconds=30))
+        warnings = self.engine.logs.listing(level='warning', category='health')['items']
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('not proof of a hang', warnings[0]['message'])
+
     async def test_battery_requests_one_cooperative_stop(self):
         self.engine.busy = lambda: True
         self.engine.pause_scan = AsyncMock()

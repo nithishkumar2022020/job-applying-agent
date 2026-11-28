@@ -2,6 +2,7 @@ import json
 import secrets
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from engine.events import EventLog
 
 IST = ZoneInfo('Asia/Kolkata')
 
@@ -39,6 +40,7 @@ class AlertStore:
         clock = clock or datetime.now(timezone.utc)
         initialized = self.store.meta('alerts_baselined')
         known_sources = set(self.store.meta('alert_sources') or [])
+        added = 0
         successful = {name for name, check in snapshot.get('sources', {}).items() if check.get('status') in ('ok', 'partial')}
         with self.store.connect() as connection:
             for job in snapshot['jobs']:
@@ -58,10 +60,13 @@ class AlertStore:
                                  + (' · source backfill' if backfill else '')
                                  + (' · pay unverified' if job.get('annual_salary_inr') is None else ''),
                             warnings=job.get('warnings', []))
-                connection.execute('INSERT OR IGNORE INTO alerts(event,data,created_at,delivery_at,state) VALUES (?,?,?,?,?)',
+                result = connection.execute('INSERT OR IGNORE INTO alerts(event,data,created_at,delivery_at,state) VALUES (?,?,?,?,?)',
                                    (event, json.dumps(data), clock.isoformat(), delivery_time(clock), 'pending' if kind == 'strong' else 'inbox'))
+                added += result.rowcount
         self.store.meta('alerts_baselined', True)
         self.store.meta('alert_sources', sorted(known_sources | successful))
+        if not initialized or added:
+            EventLog(self.store).write('Existing leads baselined silently' if not initialized else 'New alert updates saved to the private inbox; OS delivery not implied', category='alerts', details=dict(count=added))
 
     def digest(self, clock=None):
         clock = clock or datetime.now(timezone.utc)
@@ -83,6 +88,8 @@ class AlertStore:
                                    ('digest:' + day, json.dumps(data), clock.isoformat(), deliver.isoformat(), 'pending'))
                 connection.executemany('UPDATE alerts SET digested_at=? WHERE id=?', [(clock.isoformat(), row[0]) for row in rows])
         self.store.meta('alert_digest_day', day)
+        if rows:
+            EventLog(self.store).write('Daily review digest queued', category='alerts', details=dict(count=len(rows)))
 
     def listing(self, before=None, limit=30):
         with self.store.connect() as connection:
@@ -113,8 +120,12 @@ class AlertStore:
 
     def acknowledge(self, ids, token, release=False):
         with self.store.connect() as connection:
-            connection.executemany("UPDATE alerts SET state=?,token=?,lease_until=NULL WHERE id=? AND token=? AND state IN ('claimed','requested')",
+            result = connection.executemany("UPDATE alerts SET state=?,token=?,lease_until=NULL WHERE id=? AND token=? AND state IN ('claimed','requested')",
                                    [('pending' if release else 'requested', None if release else token, identifier, token) for identifier in ids])
+            changed = result.rowcount
+        if changed:
+            EventLog(self.store).write('Browser notification request failed; claim released and inbox preserved' if release else 'Browser requested notification display; this is not proof of delivery or reading',
+                                      'warning' if release else 'info', 'alerts', details=dict(count=changed))
 
     def read(self, ids):
         with self.store.connect() as connection:

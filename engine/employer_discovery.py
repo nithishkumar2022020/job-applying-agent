@@ -15,6 +15,7 @@ from urllib.parse import urljoin, urlparse
 
 from engine.company_feeds import USER_AGENT
 from engine.employers import export_employers, source_identity
+from engine.events import EventLog
 
 
 class CareerLinks(HTMLParser):
@@ -113,6 +114,7 @@ def inspect_employer(employer):
 
 def expand_coverage(base_dir, store, stop=None, limit=100, notify=None, employer_ids=None, activate=True):
     base_dir = Path(base_dir)
+    logs = EventLog(store)
     stop = stop or Event()
     employers = json.loads((base_dir / 'config/employers.json').read_text())['employers']
     verification = store.meta('employer_verification') or {}
@@ -125,6 +127,7 @@ def expand_coverage(base_dir, store, stop=None, limit=100, notify=None, employer
     progress = dict(status='running', total=len(employers), completed=0, boards_found=0, current='', worker_pid=os.getpid())
     store.meta('coverage_progress', progress)
     store.meta('coverage_stop', False)
+    logs.write('Employer career-page research started; a linked board is not a verified vacancy', category='research', details=dict(total=len(employers)))
     source_path = base_dir / 'config/discovery_sources.json'
     registry = json.loads(source_path.read_text())
     signatures = {source_identity(item) for item in registry['sources']}
@@ -138,6 +141,7 @@ def expand_coverage(base_dir, store, stop=None, limit=100, notify=None, employer
                 return
             employer = next(queue, None)
             if employer:
+                logs.write('Inspecting official career pages', category='research', source=employer['name'])
                 pending[executor.submit(inspect_employer, employer)] = employer
         submit_next()
         submit_next()
@@ -149,6 +153,9 @@ def expand_coverage(base_dir, store, stop=None, limit=100, notify=None, employer
             except Exception as error:
                 result = dict(verification_status='error', verification_note=str(error)[:300], boards=[])
             verification[employer['id']] = result
+            logs.write(result.get('verification_note') or 'Employer inspection finished',
+                       'error' if result.get('verification_status') == 'error' else 'warning' if result.get('access_notes') else 'info',
+                       'research', employer['name'], details=dict(status=result.get('verification_status'), count=len(result.get('boards', []))))
             for board in result.get('boards', []):
                 kind = board['ats'] if board['ats'] in ('greenhouse', 'lever', 'ashby') else 'openroles'
                 target = board['token'] if kind != 'openroles' else f"{board['ats']}:{board['token']}"
@@ -177,6 +184,7 @@ def expand_coverage(base_dir, store, stop=None, limit=100, notify=None, employer
                 export_employers(base_dir, store)
             submit_next()
     progress['status'] = 'stopped' if stop.is_set() else 'complete'
+    logs.write('Employer research ' + progress['status'], 'warning' if stop.is_set() else 'success', 'research', details=dict(completed=progress['completed'], total=progress['total'], count=progress['boards_found']))
     store.meta('coverage_progress', progress)
     export_employers(base_dir, store)
     return progress

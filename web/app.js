@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const local = ["localhost","127.0.0.1"].includes(location.hostname);
-const backend = localStorage.getItem("wrangler_discovery_backend") || (local ? location.origin : "");
+const backend = local ? location.origin : localStorage.getItem("wrangler_discovery_backend") || "";
 const labels = {product:"Product companies",mnc:"MNCs & established firms",fintech:"Fintech",private_equity:"Private markets",mid_size:"Mid-sized companies",public_sector:"Public sector & research",small:"Small companies",startup:"Startups & scale-ups",unknown:"Unclassified"};
 const modeLabels = {onsite:"On-site",hybrid:"Hybrid",unknown:"Unconfirmed · review only",remote:"Remote"};
 const coverageLabels = {live_feed:"Checked employer feed",partial:"Partial coverage",source_error:"Source needs attention",ready:"Ready to scan",manual:"Manual coverage needed",research:"Research queue"};
@@ -48,6 +48,7 @@ function showTab(tab, updateHash=true) {
   if(updateHash) history.replaceState(null,"","#"+tab);
   if(tab==="saved") renderSaved();
   if(tab==="employers") renderCompanies();
+  if(tab==='sources'&&window.RoleAtlasLogs)window.RoleAtlasLogs.refresh(true);
   if(tab==="jobs"&&jobMapView&&jobView==='map')renderJobs();
   window.scrollTo({top:0,behavior:"instant"});
   revealSurface($(tab));
@@ -251,7 +252,18 @@ function renderProfile(profile) {
   $("candidateName").textContent=personal.full_name||"Candidate workspace";$("candidateAvatar").textContent=initials(personal.full_name||"NK");
   renderSearchPreferences({maximum_required_years:career.maximum_required_years,minimum_ctc_inr:career.minimum_ctc_inr,salary_floor_exempt_categories:career.salary_floor_exempt_categories});
   $("profileSummary").innerHTML=[["Full-time experience",(experience.full_time_months??6)+" months"],["Internship","Tracked separately"],["Notice period",career.current_notice_period_days===0?"Immediate":(career.current_notice_period_days??"Unknown")+" days"],["Minimum target",career.minimum_ctc_inr?"₹"+Number(career.minimum_ctc_inr).toLocaleString("en-IN")+" / year":"Unknown"],["Work arrangement",(career.preferred_work_types||[]).join(" · ")],["Excluded states",(career.excluded_states||[]).join(", ")]].map(([label,value])=>'<div><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join("");
-  for(const id of ["saveProfile","saveAdvanced","profileEditor"])$(id).disabled=false;
+  $("profileForm").querySelectorAll("input,textarea").forEach(input=>input.disabled=false);
+  for(const id of ["saveProfile","saveAdvanced","profileEditor","exportApplyProfile"])$(id).disabled=false;
+  $("profileConnectionHelp").hidden=true;
+}
+async function loadPrivateProfile() {
+  if(!backend)return;
+  try {
+    renderProfile(await api("/api/profile"));
+    $("profileStatus").textContent="Private profile ready. Edit your details, then Save profile.";
+  } catch(error) {
+    $("profileStatus").textContent="Private profile unavailable: "+error.message;
+  }
 }
 function renderSearchPreferences(preferences) {
   if(!preferences||!Object.keys(preferences).length)return;
@@ -288,6 +300,7 @@ async function poll() {
 }
 async function initialize() {
   persistSaved();showTab(location.hash.slice(1)||"jobs",false);
+  const profileReady=loadPrivateProfile();
   if(backend) {
     try {
       const status=await api("/api/status");
@@ -297,7 +310,6 @@ async function initialize() {
       for(const id of ["downloadExtension","exportApplyProfile"])$(id).disabled=false;
       $("assistantStatus").textContent="Local downloads ready. Install the extension, review your profile and preview one application at a time.";
       $("backendUrl").value=backend;
-      try{renderProfile(await api("/api/profile"));}catch(error){$("profileStatus").textContent=error.message;}
       try{
         const history=await api("/api/applications");
         $("applicationList").classList.remove("empty-state","compact-state");
@@ -312,21 +324,26 @@ async function initialize() {
     $("scan").disabled=true;$("expandCoverage").disabled=true;
     $("assessment").querySelector('[value="all"]').disabled=true;
     $("assessment").querySelector('[value="all"]').textContent="Excluded · local only";
-    $("profileStatus").textContent="Your private profile is available only through the local backend.";
-    $("profileSummary").textContent="A public snapshot never contains your contact details.";
     $("backendUrl").value=backend;
+  }
+  await profileReady;
+  if(!state.profile) {
     $("profileForm").querySelectorAll("input,textarea").forEach(input=>input.disabled=true);
+    $("profileConnectionHelp").hidden=false;
+    if(!backend)$("profileStatus").textContent="This public snapshot is read-only. Open your local dashboard below to edit and export your private profile.";
+    $("profileSummary").textContent="A public snapshot never contains your contact details.";
   }
   if(!state.live)renderSearchPreferences(state.payload.search_preferences);
   setupCompanies();renderSummary();setupFilters();renderSaved();
   if(state.live){await poll();connectLogs();setInterval(poll,8000);setInterval(()=>{if(!state.running)refreshJobs();},60000);}
+  if(state.live&&window.RoleAtlasLogs)window.RoleAtlasLogs.refresh(true);
   if(location.hash.startsWith('#job/'))await showJob(decodeURIComponent(location.hash.slice(5)));
 }
 function connectLogs() {
   if(!state.live)return;
   const socket=new WebSocket(backend.replace(/^http/,"ws")+"/ws/logs");
   socket.onmessage=event=>{
-    try{const entry=JSON.parse(event.data);if($("logs").textContent==="No live activity yet.")$("logs").textContent="";$("logs").textContent=($("logs").textContent+"\n"+entry.message).slice(-35000);}catch{}
+    try{const entry=JSON.parse(event.data);if(window.RoleAtlasLogs){window.RoleAtlasLogs.refresh();return;}$("logs").textContent=($("logs").textContent+"\n"+entry.message).slice(-35000);}catch{}
   };
   socket.onclose=()=>setTimeout(connectLogs,15000);
 }
@@ -393,7 +410,7 @@ async function saveProfile(profile) {
   renderProfile(profile);$("profileStatus").textContent="Profile saved. Existing listings are re-assessed; run discovery to refresh employer data.";toast("Profile updated.");await refreshJobs();
 }
 $("profileForm").onsubmit=async event=>{
-  event.preventDefault();if(!state.live||!state.profile)return;
+  event.preventDefault();if(!state.profile)return;
   try{
     const profile=structuredClone(state.profile);
     profile.personal={...profile.personal,first_name:$("profFirst").value.trim(),last_name:$("profLast").value.trim(),full_name:$("profFull").value.trim(),email:$("profEmail").value.trim(),phone:$("profPhone").value.trim()};
@@ -413,7 +430,7 @@ $("connect").onclick=()=>{
 };
 function downloadBlob(blob,filename){const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 async function downloadAssistant(path,filename) {
-  if(!state.live){toast("Open the local backend to download this file.");return;}
+  if(!state.live&&!(path==="/api/apply-assistant/profile"&&state.profile)){toast("Open the local backend to download this file.");return;}
   try{const response=await fetch(backend+path,{cache:"no-store"});if(!response.ok)throw new Error("Download failed: HTTP "+response.status);downloadBlob(await response.blob(),filename);$("assistantStatus").textContent="Downloaded "+filename+". Keep any private profile file off public repositories.";toast("Download ready.");}
   catch(error){$("assistantStatus").textContent=error.message;toast(error.message);}
 }

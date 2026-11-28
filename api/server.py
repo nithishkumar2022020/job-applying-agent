@@ -6,7 +6,7 @@ from pathlib import Path
 from threading import Event
 
 import yaml
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +24,7 @@ from contextlib import asynccontextmanager, suppress
 from typing import Literal
 from engine.continuous import ContinuousEngine, DiscoveryLease
 from engine.alerts import AlertStore
+from engine.events import EventLog, redact
 
 
 @asynccontextmanager
@@ -33,6 +34,15 @@ async def lifespan(application):
                               lambda: state.is_running or worker_running('scan') or worker_running('coverage_progress'), stop)
     task = asyncio.create_task(engine.run()) if os.environ.get('ROLEATLAS_BACKGROUND') == '1' else None
     try:
+        activity = EventLog(discovery)
+        if not discovery.meta('log_source_health_baseline'):
+            activity.write('Persistent logging begins here. Earlier session events are unavailable; following source-health snapshots are not new fetches.', category='service')
+            for name, check in (discovery.meta('sources') or {}).items():
+                if check.get('status') in ('error', 'partial'):
+                    activity.write('Prior source-health snapshot, not a new fetch: ' + (check.get('error') or check['status']),
+                                   'error' if check['status'] == 'error' else 'warning', 'discovery', name, details=dict(last_checked=check.get('checked_at')))
+            discovery.meta('log_source_health_baseline', True)
+        activity.write('Local API started; persistent activity log available', category='service')
         yield
     finally:
         if task:
@@ -44,6 +54,7 @@ async def lifespan(application):
             discovery.meta('scan_stop', True)
             discovery.meta('coverage_stop', True)
             await state.active_task
+        EventLog(discovery).write('Local API stopped', 'warning', 'service')
 
 base_dir = Path(__file__).resolve().parent.parent
 app = FastAPI(title="India job discovery", version="2.0", lifespan=lifespan)
@@ -91,6 +102,7 @@ def worker_running(key):
         except ProcessLookupError:
             progress.update(status='interrupted', error='Worker process ended before completion; start a new run to continue.')
             discovery.meta(key, progress)
+            EventLog(discovery).write('Worker exited before completion; interrupted state retained, not proof of job closure', 'error', 'service', source=progress.get('current_source') or progress.get('current', ''))
             return False
         except PermissionError:
             pass
@@ -103,7 +115,13 @@ async def protect_mutations(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS") and origin and origin not in origins and origin != str(request.base_url).rstrip("/"):
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as error:
+        EventLog(discovery).write(f'{request.method} {request.url.path}: {type(error).__name__}; request bodies and private values omitted', 'error', 'api')
+        raise
+    if response.status_code >= 500:
+        EventLog(discovery).write(f'{request.method} {request.url.path}: HTTP {response.status_code}', 'error', 'api')
     if request.url.path.startswith('/api/'):
         response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -111,8 +129,8 @@ async def protect_mutations(request: Request, call_next):
     return response
 
 
-async def broadcast_log(message, level="info"):
-    entry = dict(message=message, level=level)
+async def broadcast_log(message, level="info", persist=True):
+    entry = await asyncio.to_thread(EventLog(discovery).write, message, level) if persist else dict(message=redact(message), level=level)
     state.log_history.append(entry)
     state.log_history = state.log_history[-200:]
     for client in tuple(state.websocket_clients):
@@ -177,7 +195,7 @@ class CoverageRequest(BaseModel):
 async def run_coverage(limit, targets=None):
     loop = asyncio.get_running_loop()
     def notify(message):
-        asyncio.run_coroutine_threadsafe(broadcast_log(message), loop)
+        asyncio.run_coroutine_threadsafe(broadcast_log(message, persist=False), loop)
     try:
         if targets:
             before = json.loads((base_dir / 'config/discovery_sources.json').read_text())
@@ -270,7 +288,7 @@ async def apply_extension():
 async def run_discovery():
     loop = asyncio.get_running_loop()
     def notify(message):
-        asyncio.run_coroutine_threadsafe(broadcast_log(message), loop)
+        asyncio.run_coroutine_threadsafe(broadcast_log(message, persist=False), loop)
     try:
         snapshot = await asyncio.to_thread(scan_sources, base_dir, discovery, load_profile(), state.stop, notify)
         await asyncio.to_thread(AlertStore(discovery).observe, snapshot)
@@ -391,6 +409,7 @@ class EngineSettings(BaseModel):
 @app.post('/api/engine/settings')
 async def engine_settings(request: EngineSettings):
     discovery.meta('engine_settings', dict(enabled=request.enabled))
+    await broadcast_log('Scheduled discovery resumed by user' if request.enabled else 'Scheduled discovery paused by user')
     if not request.enabled:
         await stop()
         if engine:
@@ -429,6 +448,24 @@ async def acknowledge_alerts(request: AlertAction):
     else:
         await asyncio.to_thread(alerts_store.acknowledge, request.ids, request.token, request.action == 'release')
     return dict(status='ok')
+
+
+@app.get('/api/logs')
+async def logs(after: int = Query(default=0, ge=0, le=9223372036854775807), before: int | None = Query(default=None, ge=1, le=9223372036854775807),
+               level: str = Query(default='', max_length=20), category: str = Query(default='', max_length=40),
+               source: str = Query(default='', max_length=100), q: str = Query(default='', max_length=200), download: bool = False):
+    result = await asyncio.to_thread(EventLog(discovery).listing, after, before, level, category, source, q, 20000 if download else 200)
+    if download:
+        return Response('\n'.join(json.dumps(item, ensure_ascii=False) for item in result['items']), media_type='application/x-ndjson',
+                        headers={'Content-Disposition': 'attachment; filename="roleatlas-events.ndjson"'})
+    result['heartbeat'] = engine.heartbeat if engine else None
+    return result
+
+
+@app.get('/api/apply-assistant/extension-info')
+async def extension_info():
+    manifest = json.loads((base_dir / 'extension/manifest.json').read_text())
+    return dict(version=manifest['version'], folder=str(base_dir / 'extension'), distribution='unpacked', automatic_updates=False)
 
 
 app.mount("/", StaticFiles(directory=str(base_dir / "web"), html=True), name="static")

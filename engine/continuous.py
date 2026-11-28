@@ -11,6 +11,7 @@ from pathlib import Path
 from engine.alerts import AlertStore
 from engine.job_evidence import parse_date
 from engine.employers import company_key
+from engine.events import EventLog
 
 
 class DiscoveryLease:
@@ -89,6 +90,10 @@ class ContinuousEngine:
         self.sleep_assertion = None
         self.pause_scan = pause_scan
         self.auto_stopping = False
+        self.logs = EventLog(store)
+        self.last_state = None
+        self.last_health = None
+        self.warned_source = None
 
     def settings(self):
         return {'enabled': True, **(self.store.meta('engine_settings') or {})}
@@ -96,8 +101,10 @@ class ContinuousEngine:
     def status(self):
         settings = self.settings()
         schedule = self.store.meta('engine_schedule') or {}
+        scan = self.store.meta('scan') or {}
         reason = 'Service not running' if not self.running else 'Paused by you' if not settings['enabled'] else 'On battery / power unknown' if not self.power.get('ac') else 'Offline / network unknown' if not self.power.get('online') else 'Searching' if self.busy() else 'Waiting for next search'
         return dict(running=self.running, enabled=settings['enabled'], reason=reason, heartbeat=self.heartbeat,
+                    current_source=scan.get('current_source') if scan.get('status') == 'running' else None, source_started_at=scan.get('source_started_at'),
                     power=self.power, interval_hours=6, next_scan=schedule.get('next_scan'), next_research=schedule.get('next_research'),
                     last_completed=(self.store.meta('scan') or {}).get('finished_at') or next((entry.get('finished_at') for entry in reversed(self.store.meta('scan_history') or []) if entry.get('status') == 'complete'), None), schedule_error=schedule.get('error'), research_note=schedule.get('research_note'))
 
@@ -116,6 +123,20 @@ class ContinuousEngine:
         self.heartbeat = clock.isoformat()
         self.power = await asyncio.to_thread(environment)
         allowed = self.settings()['enabled'] and self.power.get('ac') and self.power.get('online')
+        state = 'paused' if not self.settings()['enabled'] else 'power_unknown' if self.power.get('ac') is None else 'battery' if not self.power.get('ac') else 'offline' if not self.power.get('online') else 'working' if self.busy() else 'waiting'
+        if state != self.last_state:
+            self.logs.write('Engine state: ' + state + (': ' + self.power['reason'] if self.power.get('reason') else ''), 'warning' if state in ('power_unknown', 'offline', 'battery') else 'info', 'scheduler')
+            self.last_state = state
+        if not self.last_health or (clock-self.last_health).total_seconds() >= 600:
+            self.logs.write('Scheduler heartbeat; ' + state, category='health', clock=clock)
+            self.last_health = clock
+        scan = self.store.meta('scan') or {}
+        started = parse_date(scan.get('source_started_at'))
+        source_key = (scan.get('run_id'), scan.get('current_source'))
+        if scan.get('status') == 'running' and started and (clock-started).total_seconds() > 300 and source_key != self.warned_source:
+            self.logs.write('Long-running source fetch: over five minutes. This is not proof of a hang; Stop finishes the current employer request.',
+                            'warning', 'health', scan.get('current_source') or '', scan.get('run_id') or '', dict(duration_seconds=round((clock-started).total_seconds())))
+            self.warned_source = source_key
         self.assert_power(bool(self.settings()['enabled'] and self.power.get('ac')))
         await asyncio.to_thread(self.alerts.digest, clock)
         busy = self.busy()
@@ -130,21 +151,27 @@ class ContinuousEngine:
         scan_due = parse_date(schedule.get('next_scan'))
         research_due = parse_date(schedule.get('next_research'))
         if not scan_due or scan_due <= clock:
+            self.logs.write('Six-hour discovery run requested', category='scheduler')
             await self.start_scan()
             schedule.update(next_scan=(clock + timedelta(hours=6)).isoformat(), error=None)
             self.store.meta('engine_schedule', schedule)
         elif not research_due or research_due <= clock:
             targets = await asyncio.to_thread(research_targets, self.base, self.store, clock)
             if targets:
+                self.logs.write('Daily employer-gap research requested', category='scheduler', details=dict(count=len(targets)))
                 await self.start_research(targets)
+            else:
+                self.logs.write('No employer gaps due; access cooldowns retained', category='scheduler')
             schedule.update(next_research=(clock + timedelta(days=1)).isoformat(), error=None,
                             research_note=f'{len(targets)} employer gaps queued' if targets else 'No employer gaps due; cooldowns retained')
             self.store.meta('engine_schedule', schedule)
 
     async def run(self):
         self.running = True
+        self.logs.write('Background service started; persistent logs enabled. Earlier in-memory session history cannot be recovered.', category='service')
         try:
             if not self.busy() and (self.store.meta('scan') or {}).get('status') in ('running', 'stopped', 'interrupted'):
+                self.logs.write('Interrupted or stopped scan detected; one catch-up run will resume when power/network allow', 'warning', 'scheduler')
                 schedule = self.store.meta('engine_schedule') or {}
                 schedule['next_scan'] = datetime.now(timezone.utc).isoformat()
                 self.store.meta('engine_schedule', schedule)
@@ -154,6 +181,7 @@ class ContinuousEngine:
                 try:
                     await self.tick()
                 except Exception as error:
+                    self.logs.write(f'Scheduler failure: {type(error).__name__}: {error}', 'error', 'scheduler')
                     schedule = self.store.meta('engine_schedule') or {}
                     schedule['error'] = str(error)[:300]
                     self.store.meta('engine_schedule', schedule)
@@ -161,3 +189,4 @@ class ContinuousEngine:
         finally:
             self.running = False
             self.assert_power(False)
+            self.logs.write('Background service stopped; AC sleep assertion released', 'warning', 'service')

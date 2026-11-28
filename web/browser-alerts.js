@@ -55,7 +55,7 @@
     busy=true;
     try{
       engineState=await api('/api/engine');
-      $('engineSummary').textContent=engineState.reason+(engineState.running?' · local service active':' · install/start the local service to enable scheduling');
+      $('engineSummary').textContent=engineState.reason+(engineState.running?' · local service active':' · install/start the local service to enable scheduling')+(engineState.current_source?' · Fetching '+engineState.current_source+' since '+factDate(engineState.source_started_at):'');
       $('engineSchedule').textContent='Last completed: '+factDate(engineState.last_completed)+' · Next search: '+factDate(engineState.next_scan)+' · Next employer research: '+factDate(engineState.next_research)+(engineState.research_note?' · '+engineState.research_note:'')+(engineState.schedule_error?' · '+engineState.schedule_error:'');
       $('engineToggle').disabled=!engineState.running;
       $('engineToggle').textContent=engineState.enabled?'Pause scheduled searches':'Resume scheduled searches';
