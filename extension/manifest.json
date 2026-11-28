@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "India Jobs — Review & Fill",
+  "version": "0.1.0",
+  "minimum_chrome_version": "102",
+  "description": "Preview and approve known candidate fields on a supported employer application form. Never auto-submits.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "action": {"default_popup": "popup.html", "default_title": "Review this application"},
+  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'"}
+}

@@ -1,0 +1,24 @@
+# RoleAtlas design
+
+## Purpose and reference
+
+A task-oriented job-search workspace for an Indian early-career applicant. Apply the reviewed Operate, typography and simplification guidance from https://github.com/pbakaus/impeccable (Codex skill v4.11.1 reviewed November 28, 2026). No Impeccable hook, binary, live-agent integration or automatic editing agent is installed or run.
+
+The user rejected the portfolio-derived charcoal/mint/serif design and the subsequent generic white-card/Inter job board. Do not reintroduce either. The new direction is a quiet search desk: separated job rows, readable requirements and geography instead of decorative boxes. Use familiar controls and conventional navigation, not a marketing landing page.
+
+## System
+
+- Typography: self-hosted Public Sans variable, one family. Body 16px; task labels 14–15px; secondary metadata 13px. Job titles 18–19px, page headings 26–32px. No display serif, over-tight tracking or decorative monospace.
+- Colour: light background `#F7F8F8`, white surfaces, graphite `#25292D`, terracotta `#A3442D`. Dark background `#171A1D`, surface `#202428`, raised surface `#2A3035`, ink `#F0F2F3`, accent `#E9A789`. Amber identifies review requirements, not decoration. Decorative lines and stronger control/focus borders are separate tokens. Compass, markers and geographic layers share the theme authority.
+- Spacing: panels 24px, listing rows 20px, mobile content 16px. Controls have 10px corners, panels/overlays 12–14px. Insets leave dividers outside text/control bounds. Row highlights never overhang their containers. Controls reserve chevron space; short selected labels and wrapped groups avoid clipping.
+- Structure: horizontal navigation; compact heading and search; small inline source statistics; experience-first filters; divided job rows; centred native-dialog details overlay at every viewport. No side quick-view pane. Keep keyboard focus in the overlay, lock background scrolling, restore visible focus on dismissal, and support Escape/backdrop/close controls. Avoid enclosing cards for each row, pastel initials-as-logos, decorative badges or oversized metric tiles.
+- Behaviour: list and map share explicitly applied filters. City buttons are a keyboard-accessible alternative to map markers. Group nearby city markers at low zoom. Never claim city centroids are employer offices; unknown locations remain unpinned and accessible.
+- Accessibility: visible keyboard focus, text selection/caret styling, 4.5:1 normal-text contrast, readable secondary text, reduced-motion respect, no external fonts or tracking. A local land layer requires no third-party requests or location permissions.
+- Approved enrichment: restrained offset/blur elevation on search actions and map canvas, with pressed feedback; preserve the flat job-row layout and Public Sans. No decorative gradients, marketing hero or repeated raised cards. The state map has 36 labelled polygons and optional true 3D camera controls. Job-count columns are explicitly graphical; opt-in external streets/buildings retain provider attribution and privacy disclosure.
+- Dark/gesture contract: graphite page and layered surfaces, light ink and terracotta actions. Water, land, states, boundaries, markers, labels, attribution and map controls follow the site theme, not a global inversion filter. Local recolouring preserves camera/filter state; live opt-in uses a genuine dark provider style. Wheel/trackpad, pinch, double-click and zoom controls work in 2D/3D; map-only touch capture must not disable zoom/scroll elsewhere on the page.
+- Character/motion: a dimensional atlas-compass masthead echoes the brand without a marketing hero or invented map data. A copper needle counterbalances slate-blue, and the India wordmark accent anchors the heading. Compass movement is hover-led, not a perpetual loop. Use brief 180–250ms transitions for row emphasis, explicit view/filter changes, saved feedback and overlay entrance. Never replay entry motion on automatic data refresh. Respect reduced motion for JavaScript animations, CSS transitions, the dialog and its backdrop. Keep mobile search labels on one line.
+- Whole-row interaction: blank space and non-interactive job content open the same overlay as the title/Quick view. Save, Apply and other controls remain independent; selecting/copying text must not open a dialog. Keep the title as the native keyboard button rather than putting a button role around nested buttons/links. Return focus to that title when opening from plain row content.
+
+## Files
+
+`web/discovery.css` supplies the existing structural workspace styles. `web/map.css` supplies map structure. `web/workbench.css` owns current visual tokens, typography, job rows and cross-page overrides. Do not add another competing skin; revise workbench tokens and components in place. Update this document when the system changes.

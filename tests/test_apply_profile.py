@@ -1,0 +1,48 @@
+import io
+import json
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+from engine.apply_profile import export_apply_profile, extension_archive, EXTENSION_FILES
+
+
+class ApplyProfileTests(unittest.TestCase):
+    def test_only_known_fields_and_fractional_experience_are_exported(self):
+        profile = {'personal': {'first_name': 'Fixture', 'email': 'fixture@example.invalid', 'address_line1': 'private address'},
+                   'career_details': {'current_notice_period_days': 0, 'minimum_ctc_inr': 500000, 'expected_ctc_inr': None},
+                   'skills_and_experience': {'total_years_experience': 0.5, 'internship_months_minimum': 6},
+                   'education': {'graduation_year': 2025}, 'demographics': {'gender': 'private'}}
+        result = export_apply_profile(profile)
+        self.assertEqual(result['fields']['notice_days'], '0')
+        self.assertEqual(result['fields']['full_time_years'], '0.5')
+        self.assertNotIn('salary', json.dumps(result))
+        self.assertNotIn('internship', json.dumps(result))
+        self.assertNotIn('private', json.dumps(result))
+
+    def test_zip_has_extension_code_only_and_minimal_permissions(self):
+        archive = extension_archive(Path(__file__).resolve().parent.parent)
+        with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+            self.assertEqual(set(zipped.namelist()), {'review-and-fill/' + filename for filename in EXTENSION_FILES})
+            manifest = json.loads(zipped.read('review-and-fill/manifest.json'))
+        self.assertEqual(set(manifest['permissions']), {'activeTab', 'scripting', 'storage'})
+        self.assertNotIn('host_permissions', manifest)
+        self.assertNotIn('content_scripts', manifest)
+        self.assertNotIn('background', manifest)
+
+    def test_download_endpoints_are_private_and_do_not_enable_submission(self):
+        from fastapi.testclient import TestClient
+        import api.server as server
+        with patch.object(server, 'load_profile', return_value={'personal': {'first_name': 'Fixture'}}):
+            with TestClient(server.app) as client:
+                response = client.get('/api/apply-assistant/profile')
+                self.assertEqual(response.json()['fields']['first_name'], 'Fixture')
+                self.assertEqual(response.headers['cache-control'], 'no-store')
+                self.assertIn('attachment', response.headers['content-disposition'])
+                self.assertEqual(client.get('/api/apply-assistant/extension').headers['content-type'], 'application/zip')
+                self.assertEqual(client.post('/api/run/copilot').status_code, 409)
+
+
+if __name__ == '__main__':
+    unittest.main()

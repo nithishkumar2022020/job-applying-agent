@@ -1,0 +1,558 @@
+{
+  "checked_at": "2026-11-28T08:38:14.295097+00:00",
+  "scope": "20 employer coverage-gap audit; not a claim of current vacancies",
+  "targets": [
+    {
+      "group": "mnc_product",
+      "employer": "ADP",
+      "employer_id": "adp",
+      "homepage": "https://adp.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:10.314645+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://adp.com",
+          "final_url": "https://www.adp.com/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "mnc_product",
+      "employer": "ANZ",
+      "employer_id": "anz",
+      "homepage": "https://anz.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:10.315455+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://anz.com",
+          "final_url": "https://www.anz.com.au/personal/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://www.anz.com.au/careers/",
+          "final_url": "https://www.anz.com.au/careers/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://www.anz.com.au/careers/life-at-anz/",
+          "final_url": "https://www.anz.com.au/careers/life-at-anz/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "mnc_product",
+      "employer": "AXA",
+      "employer_id": "axa",
+      "homepage": "https://axa.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:13.539565+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://axa.com",
+          "final_url": "https://www.axa.com/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://careers.axa.com/careers-home/?lang=en-US",
+          "final_url": "https://careers.axa.com/careers-home/?lang=en-US",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://careers.axa.com/careers-home",
+          "final_url": "https://careers.axa.com/careers-home",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "mnc_product",
+      "employer": "Accenture",
+      "employer_id": "accenture",
+      "homepage": "https://accenture.com",
+      "source_checks": [
+        {
+          "name": "Accenture · official early-career job pages",
+          "target": null,
+          "status": "ok",
+          "error": null
+        }
+      ],
+      "checked_at": "2026-11-28T08:37:18.805460+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://accenture.com",
+          "final_url": "https://www.accenture.com/en",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "mnc_product",
+      "employer": "Adobe",
+      "employer_id": "adobe",
+      "homepage": "https://adobe.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:21.392088+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://adobe.com",
+          "final_url": "https://www.adobe.com/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "mnc_product",
+      "employer": "Akamai",
+      "employer_id": "akamai",
+      "homepage": "https://akamai.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:23.171906+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "robots.txt permission unconfirmed (HTTP 403)",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://akamai.com",
+          "status": "unavailable",
+          "error": "robots.txt permission unconfirmed (HTTP 403)"
+        }
+      ],
+      "access_notes": [
+        "robots.txt permission unconfirmed (HTTP 403)"
+      ],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "mnc_product",
+      "employer": "Allianz",
+      "employer_id": "allianz",
+      "homepage": "https://allianz.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:23.658783+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "HTTP Error 403: Forbidden",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://allianz.com",
+          "status": "unavailable",
+          "error": "HTTP Error 403: Forbidden"
+        }
+      ],
+      "access_notes": [
+        "HTTP Error 403: Forbidden"
+      ],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "mnc_product",
+      "employer": "Amazon",
+      "employer_id": "amazon",
+      "homepage": "https://amazon.jobs",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:25.352614+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://amazon.jobs",
+          "final_url": "https://amazon.jobs/en/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://amazon.jobs/content/en/career-programs/military",
+          "final_url": "https://amazon.jobs/content/en/career-programs/military",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://amazon.jobs/content/en/career-programs/university",
+          "final_url": "https://amazon.jobs/content/en/career-programs/university",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "mnc_product",
+      "employer": "American Express",
+      "employer_id": "american-express",
+      "homepage": "https://americanexpress.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:32.770271+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://americanexpress.com",
+          "final_url": "https://americanexpress.bank.in/en-in/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "mnc_product",
+      "employer": "Ansys",
+      "employer_id": "ansys",
+      "homepage": "https://ansys.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:32.931585+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://ansys.com",
+          "final_url": "https://ansys.synopsys.com/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://www.ansys.synopsys.com/careers",
+          "final_url": "https://ansys.synopsys.com/careers",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://www.ansys.synopsys.com/careers/life-at-ansys",
+          "final_url": "https://ansys.synopsys.com/careers/life-at-ansys",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "ai_stack",
+      "employer": "Absolutdata",
+      "employer_id": "absolutdata",
+      "homepage": "https://absolutdata.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:35.213494+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'absolutdata.com'. (_ssl.c:1082)>",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://absolutdata.com",
+          "status": "unavailable",
+          "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'absolutdata.com'. (_ssl.c:1082)>"
+        }
+      ],
+      "access_notes": [
+        "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'absolutdata.com'. (_ssl.c:1082)>"
+      ],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "ai_stack",
+      "employer": "Active.Ai",
+      "employer_id": "active-ai",
+      "homepage": "https://active.ai",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:37.702408+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://active.ai",
+          "final_url": "https://www.gupshup.ai:443/whatsapp-api",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://www.gupshup.ai:443/careers",
+          "final_url": "https://www.gupshup.ai:443/careers",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "ai_stack",
+      "employer": "Affine",
+      "employer_id": "affine",
+      "homepage": "https://affine.ai",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:39.348353+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://affine.ai",
+          "final_url": "https://affine.ai",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://affine.ai/about-us/careers/",
+          "final_url": "https://affine.ai/about-us/careers/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "ai_stack",
+      "employer": "Anthropic",
+      "employer_id": "anthropic",
+      "homepage": "https://anthropic.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:42.592829+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://anthropic.com",
+          "final_url": "https://www.anthropic.com/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "ai_stack",
+      "employer": "Artpark",
+      "employer_id": "artpark",
+      "homepage": "https://artpark.in",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:43.408111+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://artpark.in",
+          "final_url": "https://www.artpark.in/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://www.artpark.in/careers",
+          "final_url": "https://www.artpark.in/work-in-progress/careers",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "ai_stack",
+      "employer": "Arya.ai",
+      "employer_id": "arya-ai",
+      "homepage": "https://arya.ai",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:45.019823+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://arya.ai",
+          "final_url": "https://arya.ai",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://arya.ai/careers",
+          "final_url": "https://arya.ai/careers",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "ai_stack",
+      "employer": "Blue Yonder",
+      "employer_id": "blue-yonder",
+      "homepage": "https://blueyonder.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:45.275973+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://blueyonder.com",
+          "final_url": "https://blueyonder.com",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://careers.blueyonder.com",
+          "final_url": "https://careers.blueyonder.com/us/en",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://careers.blueyonder.com/us/en/home",
+          "final_url": "https://careers.blueyonder.com/us/en/home",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "ai_stack",
+      "employer": "Brillio",
+      "employer_id": "brillio",
+      "homepage": "https://brillio.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:46.022707+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://brillio.com",
+          "final_url": "https://www.brillio.com/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://careers.brillio.com/",
+          "final_url": "https://careers.brillio.com/",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://careers.brillio.com",
+          "final_url": "https://careers.brillio.com",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "ai_stack",
+      "employer": "Cartesian Consulting",
+      "employer_id": "cartesian-consulting",
+      "homepage": "https://cartesianconsulting.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:51.292633+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://cartesianconsulting.com",
+          "final_url": "https://cartesianconsulting.com",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    },
+    {
+      "group": "ai_stack",
+      "employer": "Celebal Technologies",
+      "employer_id": "celebal-technologies",
+      "homepage": "https://celebaltech.com",
+      "source_checks": [],
+      "checked_at": "2026-11-28T08:37:51.508224+00:00",
+      "career_url": null,
+      "verification_status": "manual_check_required",
+      "verification_note": "No supported public feed was found in this bounded pass. This is not evidence of no jobs.",
+      "boards": [],
+      "attempted_pages": [
+        {
+          "url": "https://celebaltech.com",
+          "final_url": "https://celebaltech.com",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        },
+        {
+          "url": "https://celebaltech.com/careers",
+          "final_url": "https://celebaltech.com/careers",
+          "status": "read",
+          "scope": "public HTML and linked ATS identifiers"
+        }
+      ],
+      "access_notes": [],
+      "remaining_manual_gap": true
+    }
+  ]
+}

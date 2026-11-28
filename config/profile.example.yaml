@@ -1,0 +1,55 @@
+personal:
+  first_name: Candidate
+  middle_name: ''
+  last_name: ''
+  full_name: Candidate
+  email: ''
+  phone: ''
+  phone_country_code: '+91'
+  city: ''
+  state: ''
+  country: India
+  postal_code: ''
+  address_line1: ''
+socials:
+  linkedin: ''
+  github: ''
+  portfolio: ''
+  twitter: ''
+work_authorization:
+  authorized_to_work: true
+  requires_sponsorship_now: false
+  requires_sponsorship_future: false
+  current_citizenship: Indian
+  work_visa_status: Citizen
+career_details:
+  target_roles: [Generative AI Engineer, AI Engineer, Machine Learning Engineer, Python Backend Engineer, Graduate Software Engineer]
+  role_keywords: [generative ai, genai, machine learning, ai engineer, applied ai, llm, artificial intelligence, rag, prompt engineer, agentic ai]
+  preferred_work_types: [Hybrid, Onsite]
+  preferred_locations: [India]
+  excluded_states: [Telangana, Andhra Pradesh]
+  current_notice_period_days: 0
+  current_ctc_inr: null
+  expected_ctc_inr: null
+  minimum_ctc_inr: 500000
+  stretch_years: 1
+  maximum_required_years: 1
+  salary_floor_exempt_categories: [mnc, product]
+  currency: INR
+skills_and_experience:
+  total_years_experience: 0.5
+  full_time_months: 6
+  internship_months_minimum: 6
+  skills: [Python, PyTorch, RAG, Agentic AI, MCP, LangChain, LoRA, QLoRA, Unsloth, Ollama, vLLM, Milvus, BM25, FastAPI, AWS, Azure Container Apps, Docker, ONNX Runtime, LLM evaluation, ASR, speaker diarization]
+  skill_years: {}
+education:
+  degree: Bachelor of Technology
+  field_of_study: Electronics and Communication Engineering
+  graduation_year: 2025
+  institution: null
+  gpa: null
+demographics:
+  gender: Decline to self-identify
+  ethnicity: Decline to self-identify
+  veteran_status: Decline to self-identify
+  disability_status: Decline to self-identify

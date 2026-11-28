@@ -1,0 +1,112 @@
+{
+  "assessment_version": 10,
+  "baseline_count": 36,
+  "current_count": 39,
+  "stored_active_count": 5457,
+  "added": [
+    {
+      "id": "99ba80d2c9e59f4ba0405614",
+      "company": "Bosch",
+      "title": "Research Engineer: AI/ML enhanced control engineering",
+      "minimum_years": null,
+      "track": "genai_stack",
+      "matched_skills": [
+        "Python"
+      ],
+      "warnings": [
+        "Hybrid/on-site arrangement unconfirmed; not a confirmed office match",
+        "Experience eligibility not confirmed",
+        "Salary not disclosed or unparsed; included for review without assuming compensation"
+      ],
+      "freshness": "cached",
+      "reason": "Role-content evidence survives company/benefit removal; experience or office facts may still be unknown. This is reassessment of cached content, not a new vacancy."
+    },
+    {
+      "id": "63405dad2f9332176dc52b74",
+      "company": "Commonwealth Bank",
+      "title": "Data Engineer",
+      "minimum_years": null,
+      "track": "genai_stack",
+      "matched_skills": [
+        "AWS"
+      ],
+      "warnings": [
+        "Hybrid/on-site arrangement unconfirmed; not a confirmed office match",
+        "Experience eligibility not confirmed",
+        "Salary not disclosed or unparsed; included for review without assuming compensation"
+      ],
+      "freshness": "cached",
+      "reason": "Role-content evidence survives company/benefit removal; experience or office facts may still be unknown. This is reassessment of cached content, not a new vacancy."
+    },
+    {
+      "id": "c767c5be7ce292a3a35ae908",
+      "company": "Eurofins",
+      "title": "Software Engineer",
+      "minimum_years": null,
+      "track": "genai_stack",
+      "matched_skills": [
+        "Docker"
+      ],
+      "warnings": [
+        "Experience eligibility not confirmed",
+        "Salary not disclosed or unparsed; included for review without assuming compensation"
+      ],
+      "freshness": "cached",
+      "reason": "Role-content evidence survives company/benefit removal; experience or office facts may still be unknown. This is reassessment of cached content, not a new vacancy."
+    },
+    {
+      "id": "4fa5644fd100c2df3e8f1653",
+      "company": "Eurofins",
+      "title": "Software Engineer",
+      "minimum_years": null,
+      "track": "genai_stack",
+      "matched_skills": [
+        "Docker"
+      ],
+      "warnings": [
+        "Hybrid/on-site arrangement unconfirmed; not a confirmed office match",
+        "Experience eligibility not confirmed",
+        "Salary not disclosed or unparsed; included for review without assuming compensation"
+      ],
+      "freshness": "cached",
+      "reason": "Role-content evidence survives company/benefit removal; experience or office facts may still be unknown. This is reassessment of cached content, not a new vacancy."
+    },
+    {
+      "id": "f746f95761136ca90f5ac8dc",
+      "company": "Eurofins",
+      "title": "Software engineer",
+      "minimum_years": null,
+      "track": "genai_stack",
+      "matched_skills": [
+        "Docker"
+      ],
+      "warnings": [
+        "Hybrid/on-site arrangement unconfirmed; not a confirmed office match",
+        "Experience eligibility not confirmed",
+        "Salary not disclosed or unparsed; included for review without assuming compensation"
+      ],
+      "freshness": "cached",
+      "reason": "Role-content evidence survives company/benefit removal; experience or office facts may still be unknown. This is reassessment of cached content, not a new vacancy."
+    }
+  ],
+  "removed": [
+    {
+      "id": "19d0c8f8e66739a2c1fba453",
+      "company": "QAD",
+      "title": "Software / Full Stack Engineer (Extension Platform)",
+      "reasons": [
+        "No GenAI/stack match or relevant graduate technical role"
+      ]
+    },
+    {
+      "id": "a197ff50ff8cd7c0a7a3bb06",
+      "company": "Observe.AI",
+      "title": "Technical Support Engineer - 3",
+      "reasons": [
+        "Requires 6+ years; only 0.5 full-time years verified"
+      ]
+    }
+  ],
+  "retained": 34,
+  "note": "Profile unchanged. No vacancy quota or new-verification claim. Canonical aliases counted as retained; unknown facts remain review-only."
+}

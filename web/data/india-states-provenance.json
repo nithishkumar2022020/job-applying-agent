@@ -1,0 +1,14 @@
+{
+  "dataset": "geoBoundaries gbOpen IND ADM1 / DataMeet India community",
+  "licence": "Creative Commons Attribution 2.5 India",
+  "licence_url": "https://creativecommons.org/licenses/by/2.5/in/",
+  "metadata_url": "https://www.geoboundaries.org/api/current/gbOpen/IND/ADM1/",
+  "source_url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/IND/ADM1/geoBoundaries-IND-ADM1_simplified.geojson",
+  "source_sha256": "4c63fe43294a391e8f2de4e9f86f3edb60f8688275b9fee90c61fb2aa0c26061",
+  "metadata_reference_year": "2011",
+  "metadata_build_date": "2026-11-06",
+  "retrieved_date": "2026-11-28",
+  "unit_count": 36,
+  "transformations": ["English names normalised using ISO subdivision codes", "Coordinates rounded to four decimal places", "Unused feature properties removed"],
+  "note": "Geographic reference, not an authoritative boundary statement. Metadata reference year does not establish current legal boundary accuracy."
+}

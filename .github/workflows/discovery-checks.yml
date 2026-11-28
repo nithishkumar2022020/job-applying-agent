@@ -1,0 +1,38 @@
+name: Discovery regression checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install pyyaml fastapi httpx 'uvicorn[standard]' openroles==0.5.1
+      - run: cp config/profile.example.yaml config/profile.yaml
+      - run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - run: node --check web/app.js
+      - run: node --check web/browser-alerts.js
+      - run: node --test tests/*.test.cjs
+      - run: node --check web/map.js
+      - run: node --check web/map-3d.js
+      - run: node --check extension/popup.js && node --check extension/autofill.js
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/check_apply_browser.py
+      - name: Check live and static workspace
+        run: |
+          python tests/seed_workspace.py --db /tmp/roleatlas-workspace-test.db
+          ROLEATLAS_DISCOVERY_DB=/tmp/roleatlas-workspace-test.db ROLEATLAS_APPLICATIONS_DB=/tmp/roleatlas-application-test.db python main.py gui --port 8011 --no-browser > /tmp/roleatlas-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:8011/api/status -o /dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8011/api/status -o /dev/null
+          python tests/check_workspace_browser.py
+          python tests/check_release_browser.py
+          python tests/check_alerts_browser.py --url http://127.0.0.1:8011

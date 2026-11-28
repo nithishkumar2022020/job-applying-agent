@@ -1,0 +1,377 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+import os
+from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import Event
+from urllib.parse import urlparse
+
+from engine.company_feeds import CONNECTORS, contains_term, result_for, SourceResult
+from engine.geography import locate_cities
+from engine.job_evidence import role_sections, skill_evidence, experience_evidence, workplace_evidence, annual_compensation, evidence, parse_date
+from engine.job_identity import scope_key, job_identity, decorate
+
+CATEGORIES = ['product', 'mnc', 'fintech', 'private_equity', 'mid_size', 'public_sector', 'small', 'startup', 'unknown']
+ASSESSMENT_VERSION = 10
+STATES = {
+    'Delhi': ['delhi', 'new delhi'], 'Haryana': ['gurgaon', 'gurugram', 'haryana'],
+    'Uttar Pradesh': ['noida', 'lucknow', 'uttar pradesh'], 'Chandigarh': ['chandigarh'],
+    'Punjab': ['mohali', 'punjab'], 'Rajasthan': ['jaipur', 'rajasthan'],
+    'Uttarakhand': ['dehradun', 'uttarakhand'], 'Himachal Pradesh': ['himachal', 'shimla'],
+    'Karnataka': ['bangalore', 'bengaluru', 'karnataka'], 'Maharashtra': ['mumbai', 'pune', 'maharashtra'],
+    'Tamil Nadu': ['chennai', 'coimbatore', 'tamil nadu'], 'Kerala': ['kochi', 'kerala', 'trivandrum'],
+    'Gujarat': ['ahmedabad', 'gandhinagar', 'gujarat'], 'West Bengal': ['kolkata', 'west bengal'],
+    'Madhya Pradesh': ['indore', 'bhopal', 'madhya pradesh'], 'Odisha': ['bhubaneswar', 'odisha'],
+    'Telangana': ['hyderabad', 'secunderabad', 'telangana'],
+    'Andhra Pradesh': ['andhra', 'visakhapatnam', 'vijayawada', 'tirupati'],
+    'Bihar': ['patna', 'bihar'], 'Jharkhand': ['ranchi', 'jharkhand'],
+    'Assam': ['guwahati', 'assam'], 'Goa': ['goa'], 'Chhattisgarh': ['raipur', 'chhattisgarh'],
+    'Jammu and Kashmir': ['jammu', 'srinagar', 'kashmir'],
+    'Arunachal Pradesh': ['arunachal', 'itanagar'], 'Manipur': ['manipur', 'imphal'],
+    'Meghalaya': ['meghalaya', 'shillong'], 'Mizoram': ['mizoram', 'aizawl'],
+    'Nagaland': ['nagaland', 'kohima'], 'Sikkim': ['sikkim', 'gangtok'],
+    'Tripura': ['tripura', 'agartala'], 'Ladakh': ['ladakh', 'leh'],
+    'Andaman and Nicobar Islands': ['andaman', 'port blair'],
+    'Dadra and Nagar Haveli and Daman and Diu': ['dadra', 'nagar haveli', 'daman', 'diu'],
+    'Lakshadweep': ['lakshadweep', 'kavaratti'], 'Puducherry': ['puducherry', 'pondicherry'],
+}
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def assessment_fingerprint(profile):
+    relevant = {key: profile.get(key, {}) for key in ('career_details', 'skills_and_experience', 'education')}
+    relevant['assessment_version'] = ASSESSMENT_VERSION
+    return hashlib.sha256(json.dumps(relevant, sort_keys=True).encode()).hexdigest()
+
+
+def assess(job, profile):
+    career = profile.get('career_details', {})
+    skills = profile.get('skills_and_experience', {}).get('skills', [])
+    title = job['title'].lower()
+    sections = role_sections(job)
+    text = title + ' ' + ' '.join(section['text'] for section in sections if section['kind'] != 'company').lower()
+    facts = skill_evidence(job, sections, skills)
+    location = job.get('location', '').lower()
+    states = [state for state, aliases in STATES.items() if any(contains_term(location, alias) for alias in aliases)]
+    map_locations = locate_cities(job.get('location', ''), job.get('work_mode', ''))
+    states = list(dict.fromkeys(states + [place['state'] for place in map_locations]))
+    reasons, warnings = [], []
+    if not states and not re.search(r'\bindia\b', location):
+        reasons.append('Indian job location not confirmed')
+    excluded = career.get('excluded_states', ['Telangana', 'Andhra Pradesh'])
+    if any(state in excluded for state in states):
+        reasons.append('Excluded state in listing; verify multi-location alternatives manually')
+    mode, mode_facts, mode_conflict = workplace_evidence(job, sections)
+    facts += mode_facts
+    if mode_conflict:
+        warnings.append('Conflicting employer work-arrangement statements; manual review required')
+    allowed_modes = [item.lower().replace('-', '').replace(' ', '') for item in career.get('preferred_work_types', ['Hybrid', 'Onsite'])]
+    if mode != 'unknown' and mode not in allowed_modes:
+        reasons.append('Work arrangement does not match profile')
+    if mode == 'unknown':
+        warnings.append('Hybrid/on-site arrangement unconfirmed; not a confirmed office match')
+    if re.search(r'\b(senior|sr\.?|staff|principal|lead|manager|director|architect|iii|iv|vice president|vp)\b', title):
+        reasons.append('Senior role is unsuitable for six months full-time experience')
+    matches = [item['value'] for item in facts if item['field'] == 'skill']
+    technical = bool(re.search(r'engineer|developer|scientist|python|programmer|software|data analyst|data science|decision science|computational science|app(?:lication)? development|technology analyst|technical support|product support|application support|test analyst|devops|\bsde\b', title))
+    role_keywords = career.get('role_keywords', ['generative ai', 'genai', 'machine learning', 'ai engineer', 'llm', 'artificial intelligence', 'rag'])
+    ai_role = any(contains_term(title, role) for role in role_keywords)
+    junior = bool(re.search(r'fresher|graduate|trainee|entry.level|junior|associate|new grad|\bintern\b', title))
+    category = job.get('category', 'unknown')
+    if not technical or not (ai_role or matches or (junior and category in ['mnc', 'product', 'fintech', 'private_equity'])):
+        reasons.append('No GenAI/stack match or relevant graduate technical role')
+    if re.search(r'\bintern(ship)?\b', title):
+        reasons.append('Internship, not a full-time opening')
+    if 'diploma' in title and not matches:
+        reasons.append('Diploma-only field-service track is not a verified B.Tech ECE/software match')
+    if re.search(r'\bapprentice(ship)?\b', title):
+        warnings.append('Apprenticeship/training role; confirm employment terms and duration before applying')
+    if re.search(r'only candidates residing|must (?:currently )?(?:reside|be based|live) in|local candidates only', text):
+        warnings.append('Employer states a local-residency condition; verify it against your current location')
+    minimum, experience_facts, alternative = experience_evidence(job, sections)
+    facts += experience_facts
+    if alternative:
+        warnings.append('Alternative degree/experience paths are stated; verify which path applies to B.Tech ECE')
+    experience = profile.get('skills_and_experience', {}).get('total_years_experience', 0.5)
+    if minimum is None:
+        warnings.append('Experience eligibility not confirmed')
+    elif minimum > experience:
+        if minimum > career.get('maximum_required_years', career.get('stretch_years', 1)):
+            reasons.append(f'Requires {minimum:g}+ years; only {experience:g} full-time years verified')
+        else:
+            warnings.append(f'Stretch: requires {minimum:g} years versus {experience:g} full-time; internship not counted as full-time')
+    annual_salary, salary_fact = annual_compensation(job)
+    if salary_fact:
+        facts.append(salary_fact)
+    salary_exempt = category in career.get('salary_floor_exempt_categories', ['mnc', 'product'])
+    if annual_salary is not None:
+        if annual_salary < career.get('minimum_ctc_inr', 500000):
+            if salary_exempt:
+                warnings.append('Below the usual salary target; included under your MNC/product-company pay exception')
+            else:
+                reasons.append('Published salary lower bound below target for non-exempt employer')
+    if annual_salary is None:
+        warnings.append('Salary not disclosed or unparsed; included for review without assuming compensation')
+    if category in ['small', 'startup', 'unknown']:
+        warnings.append('Employer scale and better compensation require verification')
+    if not any(section['kind'] != 'company' for section in sections):
+        warnings.append('Job description missing; eligibility unconfirmed')
+    for section in sections:
+        if section['kind'] != 'company':
+            degree_match = re.search(r'bachelor|b\.?tech|be/btech|degree|educational qualification', section['text'], re.I)
+            if degree_match:
+                facts.append(evidence('degree', None, section['text'][max(0, degree_match.start()-35):degree_match.end()+150], job))
+                break
+    if re.search(r'computer science|computer engineering|\bcse\b', text) and not re.search(r'electronics|\bece\b|related (?:field|discipline)|equivalent', text):
+        warnings.append('Degree compatibility with B.Tech ECE needs verification')
+    if re.search(r'educational qualification:\s*(?:ms|mtech|phd)', text):
+        reasons.append('Postgraduate qualification specified; B.Tech alone not confirmed eligible')
+    if re.search(r'\bsales\b', title):
+        reasons.append('Sales role rather than the requested engineering/GenAI track')
+    batches = re.findall(r'(?:batch(?:es)?(?: of)?|graduat(?:ed|ing|ion)(?: year)?(?: in)?)\s*[:\-]?\s*(20\d{2})', text)
+    if batches and str(profile.get('education', {}).get('graduation_year', 2025)) not in batches:
+        warnings.append('Advertised graduation batch may not include 2025; verify eligibility')
+    if urlparse(job.get('apply_url', '')).scheme not in ('http', 'https'):
+        reasons.append('Valid application URL missing')
+    if mode == 'remote':
+        map_locations = []
+    track = 'genai_stack' if ai_role or matches else 'graduate_technical' if technical and junior else 'unmatched'
+    inclusion = 'GenAI/stack evidence in the role title or requirements' if track == 'genai_stack' else 'Broader early-career technical alternative; not necessarily a GenAI role'
+    office_fit = minimum is not None and minimum <= experience and mode in ('onsite', 'hybrid') and not mode_conflict and not alternative and not reasons and any(item['origin'] != 'legacy_field' for item in mode_facts)
+    return dict(assessment_version=ASSESSMENT_VERSION, states=states, work_mode=mode, map_locations=map_locations, matched_skills=matches, minimum_years=minimum,
+                description_sections=sections, evidence=facts, match_track=track, inclusion_reason=inclusion, office_experience_confirmed=office_fit,
+                annual_salary_inr=annual_salary, salary_floor_exempt=salary_exempt,
+                reasons=reasons, warnings=warnings, status='excluded' if reasons else 'review' if warnings else 'shortlisted',
+                score=(50 if ai_role else 0) + min(len(matches) * 5, 40) + (10 if junior else 0) +
+                (5 if any(state in list(STATES)[:8] for state in states) else 0))
+
+
+class DiscoveryStore:
+    def __init__(self, path):
+        self.path = str(path)
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as connection:
+            connection.executescript('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, source TEXT, data TEXT); CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, data TEXT);')
+
+    @contextmanager
+    def connect(self):
+        connection = sqlite3.connect(self.path, timeout=30)
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
+    def meta(self, key, value=None):
+        with self.connect() as connection:
+            if value is not None:
+                connection.execute('INSERT OR REPLACE INTO meta VALUES (?, ?)', (key, json.dumps(value)))
+                return value
+            row = connection.execute('SELECT data FROM meta WHERE key=?', (key,)).fetchone()
+            return json.loads(row[0]) if row else None
+
+    def save_source(self, source, jobs, profile):
+        checked = now()
+        fingerprint = assessment_fingerprint(profile)
+        result = result_for(source, jobs)
+        scope = scope_key(source)
+        with self.connect() as connection:
+            for row in connection.execute('SELECT id,data FROM jobs WHERE source=?', (source['name'],)).fetchall():
+                old = json.loads(row[1])
+                if result.listings_complete and old.get('scope_key') == scope:
+                    old.update(active=False, closure_reason='Absent from a complete scan of the same source scope', closed_at=checked)
+                    connection.execute('UPDATE jobs SET data=? WHERE id=?', (json.dumps(old), row[0]))
+            for item in result.jobs:
+                job = asdict(item)
+                job['id'] = hashlib.sha256((job['source'] + ':' + (job['external_id'] or job['apply_url'])).encode()).hexdigest()[:24]
+                previous = connection.execute('SELECT data FROM jobs WHERE id=?', (job['id'],)).fetchone()
+                old = json.loads(previous[0]) if previous else {}
+                available = bool(job['description'])
+                job['source_description_sections'] = job.get('description_sections', [])
+                if not available and old.get('description'):
+                    for key in ('description', 'description_sections', 'source_description_sections', 'compensation', 'salary_text'):
+                        job[key] = old.get(key, job.get(key))
+                    job['details_status'] = 'cached'
+                elif not available:
+                    job['details_status'] = 'deferred'
+                job.update(category=source.get('category', 'unknown'), active=True, scope_key=scope,
+                           coverage_scope=result.coverage_scope, source_work_mode=item.work_mode or old.get('source_work_mode', ''),
+                           first_seen_at=old.get('first_seen_at') if old else checked, last_seen_at=checked,
+                           last_checked=checked if available else old.get('last_checked'),
+                           last_verified_at=checked if available else old.get('last_verified_at') or old.get('last_checked'))
+                job['posted_at'] = job.get('posted_at') or old.get('posted_at')
+                job.update(assess(job, profile))
+                job['assessment_fingerprint'] = fingerprint
+                connection.execute('INSERT OR REPLACE INTO jobs VALUES (?, ?, ?)', (job['id'], source['name'], json.dumps(job)))
+        return checked
+
+    def _records(self, profile=None):
+        with self.connect() as connection:
+            jobs = [json.loads(row[0]) for row in connection.execute('SELECT data FROM jobs')]
+        fingerprint = assessment_fingerprint(profile) if profile is not None else None
+        changed = []
+        for job in jobs:
+            if job.get('source_kind') == 'greenhouse' and not job.get('source_updated_at'):
+                job['source_updated_at'], job['posted_at'] = job.get('posted_at'), None
+            if profile is not None and (job.get('assessment_fingerprint') != fingerprint or job.get('assessment_version') != ASSESSMENT_VERSION):
+                job.update(assess(job, profile))
+                job['assessment_fingerprint'] = fingerprint
+                changed.append(job)
+            expiry = parse_date(job.get('valid_through'))
+            if expiry and expiry <= datetime.now(timezone.utc) and job.get('active'):
+                job.update(active=False, closure_reason='Advertised expiry has passed', closed_at=now())
+                if job not in changed:
+                    changed.append(job)
+        if changed:
+            with self.connect() as connection:
+                connection.executemany('UPDATE jobs SET data=? WHERE id=?', [(json.dumps(job), job['id']) for job in changed])
+        index, aliases = self.meta('canonical_index') or {}, self.meta('job_aliases') or {}
+        previous_index, previous_aliases = dict(index), dict(aliases)
+        groups = {}
+        for job in jobs:
+            groups.setdefault(job_identity(job), []).append(job)
+        merged = []
+        checks = self.meta('sources') or {}
+        for identity, group in groups.items():
+            canonical = index.get(identity) or next((aliases[job['id']] for job in group if job['id'] in aliases), None) or min(job['id'] for job in group)
+            index[identity] = canonical
+            for job in group:
+                aliases[job['id']] = canonical
+            best = max(group, key=lambda job: (bool(job.get('active')), job.get('status') != 'excluded', bool(job.get('description')), job.get('details_status', 'available') == 'available', job.get('last_verified_at') or job.get('last_checked') or ''))
+            item = dict(best)
+            item.update(id=canonical, aliases=sorted({job['id'] for job in group}), active=any(job.get('active') for job in group),
+                        origins=[dict(id=job['id'], source=job['source'], url=job.get('apply_url'), active=job.get('active'), last_seen_at=job.get('last_seen_at'),
+                                      last_verified_at=job.get('last_verified_at') or job.get('last_checked')) for job in group])
+            first_seen = [job.get('first_seen_at') for job in group if job.get('first_seen_at')]
+            item['first_seen_at'] = min(first_seen) if len(first_seen) == len(group) else None
+            locations = {json.dumps(location, sort_keys=True): location for job in group if job.get('active') for location in job.get('map_locations', [])}
+            if locations:
+                item['map_locations'] = list(locations.values())
+                item['states'] = sorted({location['state'] for location in locations.values() if location.get('state')})
+            active_group = [job for job in group if job.get('active')]
+            item['evidence'] = list({json.dumps(fact, sort_keys=True): fact for job in active_group for fact in job.get('evidence', [])}.values())
+            modes = {job['work_mode'] for job in active_group if job.get('work_mode') not in (None, '', 'unknown')}
+            years = {job['minimum_years'] for job in active_group if job.get('minimum_years') is not None}
+            if len(modes) > 1 or len(years) > 1:
+                item['warnings'] = list(dict.fromkeys(item.get('warnings', []) + ['Conflicting source facts: review experience and work arrangement.']))
+                item['office_experience_confirmed'] = False
+                if len(modes) > 1:
+                    item['work_mode'] = 'unknown'
+                if item['status'] == 'shortlisted':
+                    item['status'] = 'review'
+            merged.append(decorate(item, checks))
+        if index != previous_index:
+            self.meta('canonical_index', index)
+        if aliases != previous_aliases:
+            self.meta('job_aliases', aliases)
+        return merged
+
+    def get_job(self, job_id, profile=None):
+        return next((job for job in self._records(profile) if job['id'] == job_id or job_id in job.get('aliases', [])), None)
+
+    def snapshot(self, profile=None, include_excluded=False):
+        jobs = self._records(profile)
+        active = [job for job in jobs if job.get('active')]
+        candidates = [job for job in active if job['status'] != 'excluded']
+        result = active if include_excluded else candidates
+        result.sort(key=lambda job: (job['status'] == 'excluded', CATEGORIES.index(job['category']) if job['category'] in CATEGORIES else 99, -job['score'], job['company'], job['title']))
+        scan = self.meta('scan') or {}
+        checks = self.meta('sources') or {}
+        preferences = {}
+        if profile:
+            career = profile.get('career_details', {})
+            education = profile.get('education', {})
+            experience = profile.get('skills_and_experience', {})
+            preferences = dict(excluded_states=career.get('excluded_states', []), preferred_work_types=career.get('preferred_work_types', []),
+                               minimum_ctc_inr=career.get('minimum_ctc_inr'), full_time_months=experience.get('full_time_months'),
+                               maximum_required_years=career.get('maximum_required_years', 1), salary_floor_exempt_categories=career.get('salary_floor_exempt_categories', ['mnc', 'product']),
+                               notice_period_days=career.get('current_notice_period_days'), degree=education.get('degree'),
+                               specialization=education.get('field_of_study'), graduation_year=education.get('graduation_year'),
+                               skills=experience.get('skills', []))
+        screening = dict(raw_listings=len(active), review_leads=len(candidates), source_failures=sum(check.get('status') == 'error' for check in checks.values()),
+                         exclusions=[dict(label=label, count=sum(any(reason.startswith(prefix) for reason in job.get('reasons', [])) for job in active))
+                                     for label, prefix in [('Location outside India or unconfirmed', 'Indian job location'), ('Excluded state', 'Excluded state'),
+                                                           ('Remote or other excluded arrangement', 'Work arrangement'), ('Senior-level title', 'Senior role'),
+                                                           ('Experience above profile limit', 'Requires '), ('No relevant technical/stack match', 'No GenAI/stack')]])
+        return dict(jobs=result, scan=scan, screening=screening, history=self.meta('scan_history') or [], search_preferences=preferences, sources=checks, categories=CATEGORIES, states=list(STATES),
+                    counts=dict(found=len(active), candidates=len(candidates), shortlisted=sum(job['status'] == 'shortlisted' for job in active),
+                                review=sum(job['status'] == 'review' for job in active), excluded=len(active)-len(candidates)))
+
+
+def scan_sources(base_dir, store, profile, stop=None, notify=None, source_config=None):
+    stop = stop or Event()
+    sources = source_config if source_config is not None else json.loads((Path(base_dir) / 'config/discovery_sources.json').read_text())['sources']
+    enabled = [source for source in sources if source.get('enabled')]
+    deferred_sources = 0
+    if os.environ.get('ROLEATLAS_BACKGROUND') == '1':
+        checks = store.meta('sources') or {}
+        ready = []
+        for source in enabled:
+            check = checks.get(source['name'], {})
+            checked = parse_date(check.get('checked_at'))
+            restricted = bool(re.search(r'403|robots|permission|certificate', check.get('error') or '', re.I))
+            cooldown_hours = 168 if restricted else 6
+            if check.get('status') == 'error' and checked and (datetime.now(timezone.utc)-checked).total_seconds() < cooldown_hours * 3600:
+                deferred_sources += 1
+            else:
+                ready.append(source)
+        enabled = ready
+    enabled.sort(key=lambda source: CATEGORIES.index(source.get('category', 'unknown')) if source.get('category', 'unknown') in CATEGORIES else len(CATEGORIES))
+    scan = dict(started_at=now(), status='running', completed=0, total=len(enabled), fetched=0, failed=0, deferred_sources=deferred_sources, worker_pid=os.getpid())
+    checks = store.meta('sources') or {}
+    store.meta('scan', scan)
+    store.meta('scan_stop', False)
+    for source in enabled:
+        if store.meta('scan_stop'):
+            stop.set()
+        if stop.is_set():
+            break
+        try:
+            jobs = result_for(source, CONNECTORS[source['kind']](source))
+            observed_at = store.save_source(source, jobs, profile)
+            scan['fetched'] += len(jobs)
+            coverage = dict(scope=jobs.coverage_scope, scope_key=scope_key(source), listings_complete=jobs.listings_complete,
+                            details_complete=jobs.details_complete, discovered=jobs.discovered_count, fetched_details=jobs.fetched_detail_count, deferred=jobs.deferred_count)
+            partial = not jobs.listings_complete or not jobs.details_complete or bool(jobs.errors)
+            checks[source['name']] = dict(status='partial' if partial else 'ok', fetched=len(jobs), checked_at=now(), category=source.get('category'),
+                                          homepage=source.get('homepage'), coverage=coverage, last_observed_at=observed_at,
+                                          error='; '.join(jobs.errors)[:1200] or (f'{jobs.deferred_count} descriptions deferred; metadata retained' if jobs.deferred_count else None))
+            message = f"{source['name']}: saved {len(jobs)} listings; eligible/review jobs now visible."
+        except Exception as error:
+            scan['failed'] += 1
+            checks[source['name']] = dict(status='error', error=str(error)[:600], checked_at=now(), category=source.get('category'), homepage=source.get('homepage'))
+            message = f"{source['name']}: source failed ({error}); cached listings retained, not verified this scan."
+        scan['completed'] += 1
+        store.meta('sources', checks)
+        store.meta('scan', scan)
+        if notify:
+            notify(message)
+    scan.update(status='stopped' if stop.is_set() else 'complete', finished_at=now())
+    store.meta('scan', scan)
+    history = store.meta('scan_history') or []
+    entry = {key: value for key, value in scan.items() if key != 'worker_pid'}
+    entry['scope'] = 'selected_feeds' if source_config is not None else 'all_enabled_feeds'
+    history = [item for item in history if item.get('started_at') != entry['started_at']]
+    store.meta('scan_history', (history + [entry])[-20:])
+    snapshot = store.snapshot(profile)
+    snapshot['scan'] = {key: value for key, value in snapshot['scan'].items() if key != 'worker_pid'}
+    registry_path = Path(base_dir) / 'config/discovery_sources.json'
+    snapshot['registry'] = json.loads(registry_path.read_text())['sources'] if registry_path.exists() else sources
+    destination = Path(base_dir) / 'web/data/jobs.json'
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix('.tmp')
+    temporary.write_text(json.dumps(snapshot, ensure_ascii=False), encoding='utf-8')
+    temporary.replace(destination)
+    from engine.employers import export_employers
+    if (Path(base_dir) / 'config/employers.json').exists():
+        export_employers(base_dir, store)
+    return snapshot

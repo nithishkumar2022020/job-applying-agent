@@ -1,97 +1,121 @@
-# 🤠 Wrangler - Stealth AI Job Applying Agent
+# RoleAtlas — employer-first career workspace
 
-**Wrangler** is an undetectable, high-availability, zero-cost job application assistant designed for software engineers. Modeled after **LandOffer.ai** and the stealth browser automation framework.
+Discovery is separate from application automation. Search reads public employer/ATS feeds, persists listings in SQLite and shows them immediately through the local API, even when no application has been started. No browser session, portal login, API key, resume upload or application submission is involved.
 
----
+## Run locally
 
-## ⚡ Key Highlights
+**Continuous-search release:** six-hour searches on charger, daily employer-feed research, browser notifications and a private alerts inbox are available through the lightweight login service. No native app or Web Push infrastructure. See `docs/CONTINUOUS_SEARCH.md` for installation, limits and tests. After installing, use **Alerts & engine → Enable browser alerts** and leave the tab open. The initial scheduled scan is discovery-only; alerts never auto-apply.
 
-1. **Undetectable (No Robot Browser):** Connects to your **genuine Google Chrome instance via Chrome DevTools Protocol (CDP)** using your everyday profile. All active logins (LinkedIn, Google, Naukri, Greenhouse) and anti-bot trust scores are preserved—zero CAPTCHAs and zero login screens.
-2. **Humanized Typing & Motion:** Gaussian keystroke jitter (45–120ms), punctuation micro-pauses, smooth trackpad-style scrolling, and randomized click offsets.
-3. **High-Availability Zero-Cost AI Layer:**
-   - **85% Deterministic Rules (0 tokens):** First/last name, phone, email, links, work auth, CTC, experience years mapped with 100% precision without making any API calls.
-   - **Dual Free-Tier Failover:** Uses **Google Gemini 2.0 Flash** (15 RPM / 1M TPM free) as primary, with automatic failover to **Groq Cloud Llama 3.3 70B** (30 RPM free).
-   - **Semantic SQLite Q&A Cache:** Answers to repeated screening questions are saved locally, ensuring zero redundant API calls.
-4. **Dual Operating Modes:**
-   - **LandOffer Co-Pilot Mode:** As you browse jobs, it detects application forms, autofills everything, attaches your resume, and **pauses with the Submit button highlighted in green** for your 1-click review.
-   - **Overnight Autonomous Batch Mode:** Searches LinkedIn for matching titles, filters out blacklisted companies, steps through applications, respects daily limits (e.g., 35/day), and logs everything.
-5. **Multi-Platform Support:**
-   - LinkedIn Easy Apply (multi-step stepper)
-   - Greenhouse ATS (`boards.greenhouse.io`)
-   - Lever ATS (`jobs.lever.co`)
-   - Ashby ATS (`jobs.ashbyhq.com`)
-
----
-
-## 🚀 Quickstart Guide
-
-### Step 1: Install Dependencies
-Create/activate your virtual environment and install dependencies:
-```bash
-cd job_apply_agent
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-playwright install chromium
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+test -f config/profile.yaml || cp config/profile.example.yaml config/profile.yaml
+.venv/bin/python main.py gui --port 8011
 ```
 
-### Step 2: Set Free AI API Keys (Optional but Recommended)
-Set your free tier API keys in your terminal or `.zshrc` / `.bashrc`:
-```bash
-# Get free key from https://aistudio.google.com/
-export GEMINI_API_KEY="your-gemini-api-key"
+Open http://127.0.0.1:8011. **Discovery activity → Refresh job discovery** refreshes employer feeds. Existing saved listings load immediately. **Apply filters** commits your selections; state/UT filters offer select-all and individual deselection. A listing title or **Quick view** opens a centred modal overlay with the full description, source, fetch time, stack evidence, eligibility warnings and official application link. Escape, the close button and backdrop clicks dismiss it; background scrolling is locked and focus returns to the invoking control. Saved jobs are browser-local.
 
-# (Optional fallback) Get free key from https://console.groq.com/
-export GROQ_API_KEY="your-groq-api-key"
-```
-*(Note: If no API keys are provided, the agent falls back to deterministic rules + smart profile heuristics!)*
+The search-desk UI uses horizontal navigation, open divided job rows, graphite/terracotta actions, padded soft surfaces and self-hosted Public Sans. Experience appears first; centred details and direct company application links keep review accessible without a side panel. Dark mode uses coordinated surfaces, legible controls and matching geographic layers. The current visual system applies reviewed Impeccable guidance without installing its hooks/live automation; see `DESIGN.md` and `PRODUCT.md`. There are no remote fonts, analytics or employer-logo tracking requests. Font licences are included under `web/fonts/`.
 
-### Step 3: Add Your Resume
-Place your PDF resume inside the `resumes/` folder:
-```bash
-cp /path/to/my_resume.pdf job_apply_agent/resumes/resume.pdf
-```
+The local **Softer design, stronger discovery** release adds source-backed evidence, role tracks, partial-source completeness, archived/legacy saved-ID lookup and explicit freshness. **Experience + office fit confirmed** checks those two facts only; it does not verify salary, degree or all eligibility. Uncertain leads remain visible by default. See `docs/SOFT_DISCOVERY_RELEASE.md`, `docs/discovery-coverage-audit.json` and `docs/candidate-comparison.json` for contracts, audit gaps and the baseline comparison. No automatic submission or deployment is part of this release.
 
-### Step 4: Launch Chrome with Remote Debugging
-Run the launcher script to open your genuine Chrome profile with CDP enabled on port 9222:
-```bash
-bash scripts/launch_chrome.sh
-```
-Log in to LinkedIn or your target job portals in this window if not already logged in.
+Click anywhere on a listing's plain content or padding to open its overlay; Save and Apply remain independent, and selecting text does not open it. The dimensional compass masthead, row hover treatment, brief view/filter transitions, saved feedback and overlay entrance add character without repeatedly animating polling updates. Reduced-motion preferences disable both scripted animation and dialog/backdrop effects.
 
----
+## Jobs on a map
 
-## 💻 Running the Agent
+Choose **Map view** beside List view. Both use the same explicitly applied experience, state, salary, company and work-mode filters. Select a city pin or the accessible city buttons to inspect jobs there; nearby cities group at lower zoom. **Fit locations** restores the overview. Job details, saving and official application links remain available in map results.
 
-### Mode A: LandOffer Co-Pilot (Autofill & 1-Click Review)
-Watches your active Chrome tab. When you navigate to any LinkedIn Easy Apply, Greenhouse, Lever, or Ashby job, it automatically fills the form and highlights the Submit button:
-```bash
-python main.py copilot
-```
+Both map modes support wheel/trackpad scrolling, two-finger pinch, double-click and their zoom controls. Gestures zoom the map when the pointer/fingers are over it; ordinary page scrolling works outside it. Theme changes recolour existing local layers without resetting the camera. An enabled live street layer switches between OpenFreeMap's Liberty and Dark styles; it is never enabled merely by changing theme.
 
-### Mode B: Overnight Autonomous Batch Mode
-Searches LinkedIn for fresh jobs, filters recruiters, fills answers, and submits automatically:
-```bash
-python main.py search --query "Flutter Developer" --location "Remote" --limit 25
-```
-Or for local roles:
-```bash
-python main.py search --query "Mobile Engineer" --location "Hyderabad" --limit 20
+Pins are approximate city centres derived only from the listing location text, **not verified employer office addresses**. Multi-city jobs can appear in multiple cities; the mapped-job total counts distinct listings. Unknown/unsupported city locations remain accessible through **Unpinned** rather than being guessed at a state/India centroid. Remote jobs have no office pin. Location lookup uses curated city coordinates, with no browser geolocation or external geocoder.
+
+The map includes 36 state/UT polygons and names from geoBoundaries/DataMeet, bundled locally with Leaflet 1.9.4 and Natural Earth land geometry. Source metadata reports reference year 2011 and a November 2026 build; this is geographic context, not an authoritative boundary statement. Licence, source hash and transformations are in `web/data/india-states-provenance.json` and `web/vendor/README.md`.
+
+**3D city view** lazy-loads bundled MapLibre GL JS 6.20.0 for a tilted/rotatable scene. Columns encode distinct job counts, not buildings/elevation. Default 2D/3D scenes make no third-party requests. In **Map detail & sources**, explicit opt-in loads live roads, neighbourhood labels and available close-zoom buildings from OpenFreeMap/OpenStreetMap. This reveals IP/viewed area, but sends no profile/resume. Turn it off or return to 2D to restore local-only sources. If 3D/library loading fails, the 2D map and city list remain usable.
+
+StartupArena is a **manual-only** source: its [terms section 6](https://startuparena.gg/terms) prohibit scraping and automated access, and no API/reuse permission was supplied. No catalogue, job data, coordinates, login or paid content was scraped or imported from it; no automation is disguised as human activity. The map includes a direct link for manual exploration. A future integration requires authorised data access and attribution, followed by verification against original employer listings.
+
+All job-platform work stays on `gemini`. The separate **Correspond** cold-mailing product lives in an isolated checkout on `cold-mailing-bot`; it is not mounted in this API or bundled into this site. Main/production are not changed by this work.
+
+CLI:
+```sh
+.venv/bin/python main.py search
+.venv/bin/python main.py status
+.venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v
+node --check web/app.js
+node --test tests/*.test.cjs
 ```
 
-### Check Application History & Stats
-```bash
-python main.py status
+## Profile and eligibility
+
+The local profile is in `config/profile.yaml` and is editable in the Profile tab. Verified facts: B.Tech ECE, 2025; six months full-time experience, separately tracked internship experience; immediate joining; GenAI/Python/RAG deployment stack; India authorization; hybrid/on-site; exclude Telangana and Andhra Pradesh. The ₹500,000 annual salary target applies to other employers: MNC/product-company roles below that target and listings with undisclosed pay are included for review.
+
+Unverified salary, employer scale, degree/batch eligibility, experience or work arrangement is flagged **review**, never represented as a confirmed shortlist. The default maximum required experience is one year. A one-year minimum is explicitly a stretch against six months verified full-time experience; requirements above one year are excluded. A 0–2 range has a minimum of zero and is eligible for review. Education durations do not count as work experience. The UI permits narrower or broader filters; include excluded listings to inspect roles outside the profile policy. Matching uses explainable keyword/requirement heuristics, not a guarantee of eligibility. Inspect the full employer description before applying.
+
+The default employer order is product-based companies, MNCs, fintech, private equity, mid-sized, small, startups. Category and size metadata is curated and may need re-verification; it is not a legal employer classification.
+
+## Sources and limitations
+
+### Employer research universe
+
+`config/employers.json` contains 622 curated research entries across product software, IT services, banking/insurance, fintech, private markets, industrial/semiconductor, established global capability centres, AI-focused firms, digital engineering, consumer platforms, growth startups and public-sector/research organisations. This is deliberately **not** presented as every company in existence, a verified headcount database, or a list of current vacancies. Employee scale and startup compensation stay unverified unless sourced.
+
+The latest bounded expansion adds QAD, Eurofins, NEC Software Solutions, BETSOL and Konecranes India ATS feeds. They fetched 165 real listings; a concurrent Bosch refresh timed out and retained explicitly labelled cached jobs. Final screening yields 36 review leads from 5,457 active raw listings, with 133 enabled feeds, 97 successful checks and 36 source errors. This is not complete India coverage. An expandable screening breakdown explains why overseas, senior, high-experience and nonmatching roles do not appear by default. Diploma-only field-service roles without stack evidence are excluded; apprenticeships and local-residency conditions are labelled for review.
+
+The Companies tab distinguishes checked feeds, ready-to-scan feeds, source failures and manual-only coverage. It offers industry/coverage filters, company search and CSV export. Feed counts and distinct-employer counts are tracked separately. Public career-page research respects robots/access failures; no account or blocker bypass is used. Only named or employer-linked ATS boards are promoted, not guessed company-name slugs.
+
+```sh
+.venv/bin/python scripts/expand_employers.py --limit 40
+.venv/bin/python main.py search
+.venv/bin/python scripts/export_snapshots.py
 ```
 
-### Test Intelligence Engine & AI Failover
-```bash
-python main.py test-ai
+Research uses two workers and at most three candidate pages per employer. Unsupported/private/blocked platforms remain clearly manual. The catalogue can grow by adding reviewed official website entries, then rerunning research. Existing enabled feeds are maintained in `config/discovery_sources.json`; canonical identities prevent URL/token duplicates, and multi-board labels are unique so one subsidiary board cannot erase another's listings. The activity view preserves recent full/scoped scan history.
+
+`config/discovery_sources.json` declares the bounded search universe. Public Greenhouse, Lever, Ashby and SmartRecruiters feeds plus selected employer pages and Openroles connectors are supported. Employer feeds are fetched before optional portal connectors. HTTP failures, robots restrictions and missing descriptions are visible in Source health. No CAPTCHA, login or access-control bypass is attempted.
+
+- TCS, Infosys, Wipro, Cognizant, HCLTech, KKR and Blackstone have official manual entry points where no tested automated connector is available. These links are **not** counted as discovered vacancies.
+- Apollo's public Workday board is linked from its official India career page. If robots/access cannot be confirmed, the connector reports failure instead of bypassing it.
+- LinkedIn/Wellfound are supplemental manual India directories. Indeed/Naukri JobSpy connectors are optional and disabled by default; install `python-jobspy==1.4.1` before enabling them. Public feeds do not require those accounts.
+- Feeds have request/detail limits; this is not an exhaustive internet search or a promise to find every opening.
+- Accenture and Qualcomm have explicit official-position watchlists, not complete board coverage. Accenture pages are verified against their requisition IDs; Qualcomm uses its public, robots-allowed position-detail endpoint. Closed listings are retired, and blocked/rate-limited requests are reported without bypass. Add verified URLs/position IDs to the registry to expand these watchlists.
+- Company pages, salaries and policies can change. A fetched listing is not proof that a vacancy remains open or that an application was submitted.
+
+Every successful source response is stored transactionally and retires listings absent from that response. A failed source retains its cache, with an explicit latest-check failure warning. Stop requests finish the in-flight source before exiting, rather than pretending a running HTTP worker was cancelled. Duplicate source/ATS IDs are upserted; distinct employer requisitions remain separate.
+
+## Static hosting
+
+GitHub Pages/Cloudflare Pages serve only `web/`; they cannot run Python, perform live scans or host the private API.
+
+A completed local search generates `web/data/jobs.json` and `web/data/employers.json`, containing public job data, source health, non-contact search preferences, the employer directory and aggregate counts—not candidate contact details or the resume. Publishing `web/` shows that dated snapshot. A hosted page does not silently connect to localhost. For live operations use the local dashboard; remote connection is explicit and requires adding its exact origin to `DASHBOARD_ORIGINS` on the backend. HTTPS pages may block HTTP localhost mixed-content requests, so the local dashboard is preferred.
+
+The Pages workflow builds a new snapshot before publishing and is restricted to main/master. This branch does not deploy over the stable site. There is no background scheduler in this patch; run a fresh scan explicitly or configure a separate trusted scheduled runner later.
+
+## Application safety
+
+Legacy browser automation and automatic submission entry points remain paused pending separate approval-safety fixes. Opening or draft-filling a listing never marks it submitted. Application history stays distinct from discovered jobs. Discovery does not parse or upload the resume and does not run the old automatic Gemini resume sync.
+
+### Supervised browser extension
+
+Open the local dashboard's **Apply assistant** tab. Download/unzip the extension ZIP, then load the extracted `review-and-fill` folder using Chrome/Edge's **Extensions → Developer mode → Load unpacked**. Alternatively load the repository's `extension/` folder directly. This is an unpacked development extension, not a Chrome Web Store release; it is not installed automatically.
+
+Review the Profile tab, explicitly export the private autofill JSON, then import it in the extension popup. The profile is stored in `chrome.storage.session`, not sync or permanent local storage. Restarting/reloading the extension or ending the browser session can require reimport. **Forget profile** clears the extension copy, not your downloaded JSON; keep that file private and delete it when finished.
+
+On a direct Greenhouse, Lever or Ashby application page, click the extension icon and **Preview current application**. Review the employer URL and every proposed value, deselect unwanted fields and give explicit per-preview approval. **Fill approved fields only** types into empty, ordinary visible inputs with paced input events, then pauses for review. A preview is one-use, expires after five minutes and is bound to the exact page/tab. Existing values are not overwritten. **Stop filling** interrupts remaining input; check partially filled fields.
+
+The initial allowlist is exact HTTPS hosts `job-boards.greenhouse.io`, `boards.greenhouse.io`, `jobs.lever.co`, `jobs.ashbyhq.com`. Workday, LinkedIn, Naukri, Indeed, Wellfound, custom domains, cross-origin frames, uploads, dropdowns and custom controls remain manual. Host permission is granted only when the user invokes the extension (`activeTab`); there are no blanket host permissions, background scripts or automatic page injection.
+
+Only known identity/contact, education, explicit full-time-years and notice-days fields are eligible. It never combines internships with full-time years, rounds fractional experience, invents salary, fills essays/demographics/passwords, checks legal consent, uploads a resume or clicks Apply/Next/Submit. Site validation may still require your correction. The employer may autosave entered fields, so review before approving. A native form-submit guard is active during filling, but this is not a sandbox for arbitrary employer JavaScript or a promise that entering data has no network side effects.
+
+Visible CAPTCHA, verification, password login, access-denied or rate-limit signals cause handoff, not CAPTCHA solving, fingerprint spoofing, proxy rotation or blocker bypass. Pacing is for manageable interaction, not an undetectability guarantee. Unknown blockers cannot be guaranteed detectable. You remain responsible for reviewing and manually submitting the form. The popup reports draft activity; no extension activity is falsely logged as a submitted application in the dashboard.
+
+Fixture-only browser regression (requires an installed Playwright Chromium):
+```sh
+.venv/bin/python -m playwright install chromium
+.venv/bin/python tests/check_apply_browser.py
 ```
+These tests intercept all employer URLs with synthetic forms. They do not prove compatibility with every live employer page; verify one real application manually before relying on the extension.
 
----
+Reference: [Chrome scripting / activeTab](https://developer.chrome.com/docs/extensions/reference/api/scripting), [session storage](https://developer.chrome.com/docs/extensions/reference/api/storage).
 
-## 🛠️ Configuration
-
-Edit `config/profile.yaml` to update your personal details, target roles, experience numbers, and CTC expectations.
-Edit `config/settings.yaml` to adjust daily application limits, pacing delays, and company blacklists.
+The backend binds to loopback only. It restricts Host/Origin access and CORS; do not expose it to the internet without authentication. Existing tracked private files from earlier versions should be removed from public Git history separately if appropriate; new local resume/profile artifacts are ignored.

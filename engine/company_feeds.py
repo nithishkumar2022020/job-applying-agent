@@ -1,0 +1,435 @@
+from __future__ import annotations
+
+import html
+import json
+import re
+import urllib.request
+import os
+import time
+from threading import Lock
+from urllib.parse import urlsplit
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, asdict, field
+from html.parser import HTMLParser
+from typing import Any
+
+USER_AGENT = "WranglerDiscovery/1.0 (+https://github.com/nithishkumar2022020/job-applying-agent)"
+REQUEST_TIMES = {}
+REQUEST_LOCK = Lock()
+
+@dataclass(slots=True)
+class Job:
+    source: str
+    source_kind: str
+    external_id: str
+    title: str
+    company: str
+    location: str
+    description: str
+    apply_url: str
+    posted_at: str | None = None
+    salary_text: str | None = None
+    company_type: str = "unknown"
+    company_size: str = "unknown"
+    work_mode: str = ""
+    description_sections: list[dict] = field(default_factory=list)
+    compensation: dict = field(default_factory=dict)
+    source_updated_at: str | None = None
+    valid_through: str | None = None
+    details_status: str = 'available'
+
+
+@dataclass
+class SourceResult:
+    jobs: list[Job]
+    listings_complete: bool = True
+    details_complete: bool = True
+    coverage_scope: str = 'full_board'
+    discovered_count: int = 0
+    fetched_detail_count: int = 0
+    deferred_count: int = 0
+    errors: list[str] = field(default_factory=list)
+
+    def __iter__(self):
+        return iter(self.jobs)
+
+    def __len__(self):
+        return len(self.jobs)
+
+    def __getitem__(self, index):
+        return self.jobs[index]
+
+
+def result_for(source, value):
+    if isinstance(value, SourceResult):
+        result = value
+    else:
+        jobs = list(value)
+        deferred = sum(not job.description for job in jobs)
+        result = SourceResult(jobs, details_complete=deferred == 0, deferred_count=deferred)
+    result.coverage_scope = source.get('coverage_scope', 'bounded_search' if source.get('kind') in ('openroles', 'jobspy') else result.coverage_scope)
+    if not result.discovered_count:
+        result.discovered_count = len(result.jobs)
+    if not result.fetched_detail_count:
+        result.fetched_detail_count = sum(bool(job.description) for job in result.jobs)
+    return result
+
+
+def role_priority(title):
+    lowered = title.lower()
+    return (bool(re.search(r'\b(senior|staff|principal|lead|manager|director)\b', lowered)),
+            not bool(re.search(r'graduate|junior|fresher|trainee|associate|entry|\bai\b|genai|llm|python', lowered)), lowered)
+
+def clean_text(value: Any) -> str:
+    if not value:
+        return ""
+    if not isinstance(value, str):
+        value = json.dumps(value, ensure_ascii=False)
+    value = re.sub(r"<[^>]+>", " ", html.unescape(value))
+    return re.sub(r"\s+", " ", value).strip()
+
+def request_bytes(url: str) -> bytes:
+    if os.environ.get('ROLEATLAS_BACKGROUND') == '1':
+        with REQUEST_LOCK:
+            host = urlsplit(url).hostname
+            clock = time.monotonic()
+            scheduled = max(clock, REQUEST_TIMES.get(host, 0) + 2)
+            REQUEST_TIMES[host] = scheduled
+        time.sleep(max(0, scheduled-clock))
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json, application/rss+xml, application/xml, text/xml"},
+    )
+    with urllib.request.urlopen(request, timeout=25) as response:
+        return response.read()
+
+def fetch_json(url: str) -> Any:
+    return json.loads(request_bytes(url).decode("utf-8"))
+
+def contains_term(text: str, term: str) -> bool:
+    normalized_term = term.lower().strip()
+    if len(normalized_term) <= 3 and normalized_term.isalnum():
+        return re.search(rf"\b{re.escape(normalized_term)}\b", text.lower()) is not None
+    return normalized_term in text.lower()
+
+def fetch_greenhouse(source: dict[str, Any]) -> list[Job]:
+    from engine.job_evidence import description_sections
+    slug = source["slug"]
+    data = fetch_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true")
+    jobs = []
+    for item in data.get("jobs", []):
+        jobs.append(
+            Job(
+                source=source["name"],
+                source_kind="greenhouse",
+                external_id=str(item.get("id", "")),
+                title=clean_text(item.get("title")),
+                company=clean_text(source.get("company", source["name"])),
+                location=clean_text((item.get("location") or {}).get("name")),
+                description=clean_text(item.get("content")),
+                apply_url=item.get("absolute_url", ""),
+                description_sections=description_sections(item.get('content') or ''),
+                source_updated_at=item.get("updated_at"),
+                company_type=source.get("company_type", "unknown"),
+                company_size=source.get("company_size", "unknown"),
+            )
+        )
+    return jobs
+
+def fetch_lever(source: dict[str, Any]) -> list[Job]:
+    from engine.job_evidence import description_sections, section_kind, parse_date
+    slug = source["slug"]
+    data = fetch_json(f"https://api.lever.co/v0/postings/{slug}?mode=json")
+    jobs = []
+    for item in data:
+        categories = item.get("categories") or {}
+        description = " ".join(
+            clean_text(part)
+            for part in [item.get("descriptionPlain"), item.get("additionalPlain"), item.get("lists")]
+        )
+        sections = description_sections(item.get('descriptionPlain') or item.get('description') or '')
+        sections += [dict(heading=part.get('text') or 'Requirements', kind=section_kind(part.get('text') or ''), text=clean_text(part.get('content'))) for part in item.get('lists', []) if isinstance(part, dict) and part.get('content')]
+        sections += [dict(heading='Additional information', kind='company', text=clean_text(item.get('additionalPlain')))] if item.get('additionalPlain') else []
+        jobs.append(
+            Job(
+                source=source["name"],
+                source_kind="lever",
+                external_id=str(item.get("id", "")),
+                title=clean_text(item.get("text")),
+                company=clean_text(source.get("company", source["name"])),
+                location=clean_text(categories.get("location")),
+                work_mode=clean_text(item.get("workplaceType")),
+                description=description,
+                apply_url=item.get("applyUrl") or item.get("hostedUrl") or "",
+                posted_at=parse_date(item.get('createdAt')).isoformat() if parse_date(item.get('createdAt')) else None,
+                description_sections=sections,
+                company_type=source.get("company_type", "unknown"),
+                company_size=source.get("company_size", "unknown"),
+            )
+        )
+    return jobs
+
+def fetch_ashby(source: dict[str, Any]) -> list[Job]:
+    from engine.job_evidence import description_sections
+    slug = source["slug"]
+    data = fetch_json(f"https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true")
+    jobs = []
+    for item in data.get("jobs", []):
+        if item.get('isListed') is False:
+            continue
+        compensation = item.get("compensation") or {}
+        salary_text = clean_text(json.dumps(compensation)) if any(compensation.values()) else None
+        location = clean_text(item.get('location'))
+        components = [part for part in compensation.get('summaryComponents', []) if part.get('compensationType') == 'Salary']
+        tiers = compensation.get('compensationTiers') or []
+        normalized = {}
+        if len(components) == 1 and len(tiers) <= 1 and not item.get('secondaryLocations') and re.search(r'\bindia\b|bangalore|bengaluru|pune|mumbai|delhi|noida|gurugram|chennai', location, re.I):
+            part = components[0]
+            normalized = dict(currency=part.get('currencyCode'), minimum=part.get('minValue'), interval=part.get('interval'), scope='listing', location=location)
+        jobs.append(
+            Job(
+                source=source["name"],
+                source_kind="ashby",
+                external_id=str(item.get("id") or item.get("jobUrl") or ""),
+                title=clean_text(item.get("title")),
+                company=clean_text(source.get("company", source["name"])),
+                location=clean_text(item.get("location")),
+                work_mode=clean_text(item.get("workplaceType")) or ("remote" if item.get("isRemote") else ""),
+                description=clean_text(item.get("descriptionPlain") or item.get("descriptionHtml")),
+                apply_url=item.get("applyUrl") or item.get("jobUrl") or "",
+                posted_at=item.get("publishedAt"),
+                salary_text=salary_text,
+                description_sections=description_sections(item.get('descriptionHtml') or item.get('descriptionPlain') or ''),
+                compensation=normalized,
+                company_type=source.get("company_type", "unknown"),
+                company_size=source.get("company_size", "unknown"),
+            )
+        )
+    return jobs
+
+def fetch_smartrecruiters(source: dict[str, Any]) -> list[Job]:
+    from engine.job_evidence import description_sections
+    slug = source["slug"]
+    listings = []
+    errors = []
+    complete = True
+    for page in range(max(1, min(20, int(source.get("max_pages", 10))))):
+        try:
+            data = fetch_json(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?country=in&limit=100&offset={page * 100}")
+        except Exception as error:
+            if not listings:
+                raise
+            complete = False
+            errors.append(f'Listing page {page + 1}: {str(error)[:200]}; earlier metadata retained')
+            break
+        listings.extend(data.get("content", []))
+        if (page + 1) * 100 >= data.get("totalFound", 0):
+            break
+    if len(listings) < data.get('totalFound', 0):
+        complete = False
+        errors.append('India pagination limit reached; absent cached records were not retired')
+    targets = [
+        item for item in listings
+        if (item.get("location") or {}).get("country", "").lower() == "in"
+        and re.search(r"engineer|developer|analyst|trainee|graduate|scientist|python|devops|product support|technical support|application support|machine learning|artificial intelligence", item.get("name", ""), re.I)
+        and not re.search(r"\b(senior|sr|staff|principal|lead|manager|director|architect)\b", item.get("name", ""), re.I)
+    ]
+    targets.sort(key=lambda item: role_priority(item.get('name', '')))
+    targets = targets[:max(0, min(150, int(source.get('detail_limit', 40))))]
+
+    def detail_job(item: dict[str, Any]) -> Job:
+        detail = fetch_json(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings/{item['id']}")
+        location = detail.get("location") or {}
+        sections = (detail.get("jobAd") or {}).get("sections") or {}
+        description = " ".join(clean_text(sections.get(key, {}).get("text")) for key in ("jobDescription", "qualifications", "additionalInformation"))
+        level = clean_text((detail.get("experienceLevel") or {}).get("label"))
+        bare_years = re.search(r"\b(\d{1,2}\s*(?:(?:-|–|to)\s*\d{1,2})?\+?)\s*$", description)
+        if bare_years:
+            description += " Required experience: " + bare_years.group(1) + " years."
+        return Job(
+            source=source["name"], source_kind="smartrecruiters", external_id=str(item["id"]),
+            title=clean_text(detail.get("name")), company=source.get("company", source["name"]),
+            location=clean_text(location.get("fullLocation")) or clean_text(location.get("city")) + ", India",
+            work_mode="hybrid" if location.get("hybrid") else "remote" if location.get("remote") else "",
+            description=description + " Experience level: " + level,
+            apply_url=detail.get("applyUrl") or detail.get("postingUrl") or "",
+            posted_at=detail.get("releasedDate"), company_type=source.get("company_type", "unknown"),
+            company_size=source.get("company_size", "unknown"),
+            description_sections=[part for key in ('jobDescription', 'qualifications') for part in description_sections(sections.get(key, {}).get('text') or '')],
+            valid_through=detail.get('validThrough'),
+        )
+
+    jobs = {}
+    def safe_detail(item):
+        try:
+            return detail_job(item)
+        except Exception as error:
+            errors.append(f'Detail {item["id"]}: {str(error)[:200]}')
+            return None
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        for job in executor.map(safe_detail, targets):
+            if job:
+                jobs[job.external_id] = job
+    fetched = len(jobs)
+    for item in listings:
+        if str(item['id']) in jobs or (item.get('location') or {}).get('country', '').lower() != 'in':
+            continue
+        location = item.get('location') or {}
+        jobs[str(item['id'])] = Job(source=source['name'], source_kind='smartrecruiters', external_id=str(item['id']),
+            title=clean_text(item.get('name')), company=source.get('company', source['name']),
+            location=clean_text(location.get('fullLocation')) or clean_text(location.get('city')) + ', India', description='',
+            apply_url=f'https://jobs.smartrecruiters.com/{slug}/{item["id"]}', details_status='deferred')
+    deferred = sum(not job.description for job in jobs.values())
+    return SourceResult(list(jobs.values()), listings_complete=complete, details_complete=deferred == 0 and not errors,
+                        coverage_scope='india_board', discovered_count=len(listings), fetched_detail_count=fetched,
+                        deferred_count=deferred, errors=errors)
+
+class CareerDescriptionParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.depth = 0
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if self.depth or "jobdescription" in (attributes.get("class") or "").split():
+            if tag not in {"br", "hr", "img", "input", "meta", "link", "wbr"}:
+                self.depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.depth and tag not in {"br", "hr", "img", "input", "meta", "link", "wbr"}:
+            self.depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self.depth:
+            self.parts.append(data)
+
+def fetch_career_pages(source: dict[str, Any]) -> list[Job]:
+    jobs = []
+    for lead in source.get("listings", []):
+        parser = CareerDescriptionParser()
+        parser.feed(request_bytes(lead["url"]).decode("utf-8"))
+        description = clean_text(" ".join(parser.parts))
+        if not description:
+            raise ValueError("Job description missing; listing may be closed or page structure changed")
+        jobs.append(Job(
+            source=source["name"], source_kind="career_pages", external_id=lead["url"],
+            title=lead["title"], company=source["company"], location=lead["location"],
+            description=description, apply_url=lead["url"], posted_at=lead.get("posted_at"),
+            company_type=source.get("company_type", "unknown"), company_size=source.get("company_size", "unknown"),
+        ))
+    return jobs
+
+def fetch_openroles(source: dict[str, Any]) -> list[Job]:
+    try:
+        import openroles
+    except ImportError as error:
+        raise ValueError("Install public employer connector: pip install openroles==0.5.1") from error
+    openroles.configure(user_agent=USER_AGENT)
+    report: dict[str, Any] = {}
+    try:
+        listings = openroles.fetch(source["target"], country="India", details=False,
+                                   workday_queries=source.get("queries"), report=report)
+    except openroles.BoardError as error:
+        raise ValueError(str(error)) from error
+    listing_errors = [str(value) for value in report.values() if value.get('error') or value.get('listing_errors')]
+    wanted = [item for item in listings if not item.description and re.search(r'india|bangalore|bengaluru|pune|mumbai|noida|delhi|chennai|gurugram|coimbatore', item.location, re.I)
+              and re.search(r'engineer|developer|scientist|analyst|trainee|graduate|python|support|\bsde\b', item.title, re.I)
+              and not role_priority(item.title)[0]]
+    wanted.sort(key=lambda item: role_priority(item.title))
+    selected = {item.id for item in wanted[:max(0, min(150, int(source.get('detail_limit', 40))))]}
+    detail_report = {}
+    errors = list(listing_errors)
+    if selected:
+        try:
+            detailed = openroles.fetch(source['target'], country='India', details=lambda item: item.id in selected,
+                                      workday_queries=source.get('queries'), report=detail_report)
+            by_id = {item.id: item for item in detailed if item.description}
+            listings = [by_id.get(item.id, item) for item in listings]
+        except openroles.BoardError as error:
+            errors.append('Detail pass: ' + str(error))
+        errors += [str(value) for value in detail_report.values() if value.get('error') or value.get('listing_errors') or value.get('detail_errors')]
+    jobs = [Job(
+        source=source["name"], source_kind="openroles", external_id=item.id, title=clean_text(item.title),
+        company=source["company"], location=clean_text(item.location), description=clean_text(item.description),
+        apply_url=item.url, work_mode=item.workplace or ("remote" if item.remote is True else ""),
+        posted_at=item.posted or None, salary_text=item.compensation or None,
+        company_type=source.get("company_type", "unknown"), company_size=source.get("company_size", "unknown"),
+        details_status='available' if item.description else 'deferred',
+    ) for item in listings]
+    deferred = sum(not item.description for item in listings)
+    return SourceResult(jobs, listings_complete=not listing_errors, details_complete=deferred == 0 and not errors,
+                        coverage_scope='bounded_search', discovered_count=len(listings), fetched_detail_count=len(jobs)-deferred,
+                        deferred_count=deferred, errors=errors)
+
+def normalize_india_location(location: str) -> str:
+    if not contains_term(location, "india"):
+        return location
+    states = {"DL": "Delhi", "HR": "Haryana", "UP": "Uttar Pradesh", "KA": "Karnataka", "KL": "Kerala",
+              "MH": "Maharashtra", "MP": "Madhya Pradesh", "TN": "Tamil Nadu", "GJ": "Gujarat", "RJ": "Rajasthan",
+              "WB": "West Bengal", "PB": "Punjab", "CH": "Chandigarh", "UK": "Uttarakhand", "OD": "Odisha",
+              "BR": "Bihar", "JH": "Jharkhand", "AS": "Assam", "GA": "Goa", "CG": "Chhattisgarh",
+              "AP": "Andhra Pradesh", "TS": "Telangana", "TG": "Telangana"}
+    return re.sub(r"\b[A-Z]{2}\b", lambda match: states.get(match.group(), match.group()), location)
+
+def fetch_jobspy(source: dict[str, Any]) -> list[Job]:
+    try:
+        import pandas as pd
+        from jobspy import scrape_jobs
+    except ImportError as error:
+        raise ValueError("Install optional India portal connector: pip install python-jobspy==1.4.1") from error
+    site = source.get("site")
+    if site not in {"naukri", "indeed"}:
+        raise ValueError("This connector is configured for Naukri and Indeed India discovery only")
+    data = scrape_jobs(site_name=[site], search_term=source["query"], location=source.get("location", "India"),
+                       country_indeed="India", results_wanted=min(int(source.get("results_wanted", 30)), 100),
+                       hours_old=int(source.get("hours_old", 168)), fetch_description=True,
+                       is_remote=None, verbose=0)
+    if getattr(data, "empty", False):
+        raise ValueError("JobSpy returned no results: query may be empty or blocked; coverage is unconfirmed")
+    jobs = []
+    for row in data.to_dict(orient="records"):
+        def value(key: str) -> Any:
+            item = row.get(key)
+            if item is None or isinstance(item, (list, dict, tuple)):
+                return item
+            return None if pd.isna(item) else item
+
+        salary = None
+        amount = value("min_amount")
+        currency = clean_text(value("currency"))
+        interval = clean_text(value("interval")).lower()
+        if amount is not None and currency.upper() == "INR":
+            multiplier = {"yearly": 1, "annual": 1, "monthly": 12}.get(interval)
+            if multiplier:
+                salary = f"INR {int(float(amount) * multiplier)} per annum"
+        description = clean_text(value("description"))
+        experience = clean_text(value("experience_range"))
+        if experience:
+            description += " Required experience: " + experience + ("" if re.search(r"years?|yrs?", experience, re.I) else " years") + "."
+        skills = clean_text(value("skills"))
+        if skills:
+            description += " Reported skills: " + skills
+        mode_text = clean_text(value("work_from_home_type")).lower()
+        mode = "hybrid" if "hybrid" in mode_text else "remote" if value("is_remote") == True else "onsite" if "office" in mode_text else ""
+        company = clean_text(value("company"))
+        mncs = {"tcs", "tata consultancy services", "wipro", "infosys", "cognizant", "hcltech", "tech mahindra", "accenture", "ibm", "capgemini", "ltimindtree"}
+        jobs.append(Job(
+            source=source["name"], source_kind="jobspy", external_id=str(value("id") or value("job_url") or ""),
+            title=clean_text(value("title")), company=company,
+            location=normalize_india_location(clean_text(value("location"))), description=description,
+            apply_url=clean_text(value("job_url_direct") or value("job_url")), work_mode=mode,
+            posted_at=str(value("date_posted") or "") or None, salary_text=salary,
+            company_type="mnc" if company.lower() in mncs else "unknown", company_size="unknown",
+        ))
+    return jobs
+
+CONNECTORS = {"greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby": fetch_ashby, "smartrecruiters": fetch_smartrecruiters, "career_pages": fetch_career_pages, "openroles": fetch_openroles, "jobspy": fetch_jobspy}
+
+
+def fetch_official(source):
+    from engine.official_pages import fetch_accenture_pages, fetch_qualcomm_positions
+    return {'accenture_pages': fetch_accenture_pages, 'qualcomm_positions': fetch_qualcomm_positions}[source['kind']](source)
+
+
+CONNECTORS.update(accenture_pages=fetch_official, qualcomm_positions=fetch_official)

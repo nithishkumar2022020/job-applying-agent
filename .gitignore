@@ -25,3 +25,14 @@ data/*.txt
 .env
 .env.*
 !.env.example
+
+profile.json
+review_queue.html
+data/*.db-*
+data/*.json
+resumes/*.pdf
+private-apply-profile*.json
+data/*.worker.lock
+data/service-logs/
+data/feed-cache/
+config/profile.yaml

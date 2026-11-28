@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Review & Fill</title><link rel="stylesheet" href="popup.css"></head><body>
+<h1>Review & Fill</h1><p>Supervised drafts, not automatic submission or blocker bypass.</p>
+<label>Import your private dashboard profile<input id="import" type="file" accept="application/json,.json"></label>
+<p id="profile">No profile loaded. Export it from the dashboard's Apply assistant tab.</p>
+<button id="forget">Forget profile</button><button id="preview" disabled>Preview current application</button>
+<p id="status" role="status">Open a direct Greenhouse, Lever or Ashby application form. Other portals remain manual.</p>
+<div id="fields"></div><div id="manual"></div>
+<label class="consent"><input id="approve" type="checkbox">I checked this employer, job and every selected value. I approve entering these details; the employer may autosave them.</label>
+<button id="fill" disabled>Fill approved fields only</button><button id="stop" disabled>Stop filling</button>
+<p>Never fills passwords, salary guesses, screening essays, demographics or consent. No Apply, Next or Submit clicks. CAPTCHA/login requires your action.</p>
+<script src="rules.js"></script><script src="popup.js"></script></body></html>

@@ -1,376 +1,434 @@
-"""
-FastAPI Server & Background Automation Controller for Web GUI.
-Serves the web dashboard and provides REST + WebSocket endpoints for real-time telemetry.
-"""
-
+"""Local discovery API. Searching never opens a browser or submits."""
 import asyncio
+import json
 import os
-import sys
 from pathlib import Path
-from typing import Dict, Any, Optional
+from threading import Event
 
-from fastapi import FastAPI, UploadFile, File, BackgroundTasks, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 import yaml
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.staticfiles import StaticFiles
+from core.storage import ApplicationStore
+from engine.discovery import DiscoveryStore, scan_sources
+from engine.apply_profile import export_apply_profile, extension_archive
+from fastapi.responses import JSONResponse, Response
+from engine.employers import employer_directory
+from engine.employer_discovery import expand_coverage
+from pydantic import BaseModel, Field
+import hashlib
+from datetime import datetime, timedelta, timezone
+from threading import Lock
+from contextlib import asynccontextmanager, suppress
+from typing import Literal
+from engine.continuous import ContinuousEngine, DiscoveryLease
+from engine.alerts import AlertStore
+
+
+@asynccontextmanager
+async def lifespan(application):
+    global engine
+    engine = ContinuousEngine(base_dir, discovery, load_profile, start_search, scheduled_research,
+                              lambda: state.is_running or worker_running('scan') or worker_running('coverage_progress'), stop)
+    task = asyncio.create_task(engine.run()) if os.environ.get('ROLEATLAS_BACKGROUND') == '1' else None
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        if state.active_task and not state.active_task.done():
+            state.stop.set()
+            discovery.meta('scan_stop', True)
+            discovery.meta('coverage_stop', True)
+            await state.active_task
 
 base_dir = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(base_dir))
+app = FastAPI(title="India job discovery", version="2.0", lifespan=lifespan)
+engine = None
+origins = ["http://localhost:8000", "http://127.0.0.1:8000"]
+origins += [value for value in os.environ.get("DASHBOARD_ORIGINS", "").split(",") if value]
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+storage = ApplicationStore(os.environ.get('ROLEATLAS_APPLICATIONS_DB', str(base_dir / "data/applications.db")))
+discovery = DiscoveryStore(os.environ.get('ROLEATLAS_DISCOVERY_DB', str(base_dir / "data/discovery.db")))
+snapshot_cache = {}
+snapshot_lock = Lock()
 
-from core.browser import BrowserBridge
-from core.stealth import StealthDriver
-from core.storage import ApplicationStore
-from engine.deterministic_resolver import DeterministicResolver
-from engine.llm_router import LLMRouter
-from engine.batch_runner import BatchRunner
-from engine.resume_sync import ResumeSync
-from adapters.linkedin_adapter import LinkedInAdapter
-from adapters.naukri_adapter import NaukriAdapter
-from adapters.wellfound_adapter import WellfoundAdapter
-from adapters.indeed_adapter import IndeedAdapter
-from adapters.glassdoor_adapter import GlassdoorAdapter
-from adapters.workday_adapter import WorkdayAdapter
-from adapters.greenhouse_adapter import GreenhouseAdapter
-from adapters.lever_adapter import LeverAdapter
-from adapters.ashby_adapter import AshbyAdapter
 
-app = FastAPI(title="Wrangler Stealth Job Applying Agent API", version="1.0.0")
-
-# Enable CORS for local & cloud hosting (GitHub Pages / Cloudflare Pages)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Global State
 class AgentState:
     def __init__(self):
         self.is_running = False
         self.current_mode = "idle"
-        self.active_task: Optional[asyncio.Task] = None
+        self.active_task = None
+        self.stop = Event()
         self.websocket_clients = set()
         self.log_history = []
+        self.lease = None
+
 
 state = AgentState()
-storage = ApplicationStore(db_path=str(base_dir / "data" / "applications.db"))
 
 
-def load_settings() -> dict:
-    with open(base_dir / "config" / "settings.yaml", "r", encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+def load_config(name):
+    return yaml.safe_load((base_dir / f"config/{name}.yaml").read_text()) or {}
 
 
-def load_profile() -> dict:
-    with open(base_dir / "config" / "profile.yaml", "r", encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+def load_profile():
+    return load_config("profile")
 
 
-async def broadcast_log(message: str, level: str = "info"):
-    entry = {"message": message, "level": level, "timestamp": asyncio.get_event_loop().time()}
-    state.log_history.append(entry)
-    if len(state.log_history) > 200:
-        state.log_history.pop(0)
-
-    disconnected = set()
-    for ws in state.websocket_clients:
+def worker_running(key):
+    progress = discovery.meta(key) or {}
+    if progress.get('status') != 'running':
+        return False
+    pid = progress.get('worker_pid')
+    if isinstance(pid, int) and pid > 0:
         try:
-            await ws.send_json(entry)
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            progress.update(status='interrupted', error='Worker process ended before completion; start a new run to continue.')
+            discovery.meta(key, progress)
+            return False
+        except PermissionError:
+            pass
+    return True
+
+
+@app.middleware("http")
+async def protect_mutations(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and origin not in origins and origin != str(request.base_url).rstrip("/"):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
+    response = await call_next(request)
+    if request.url.path.startswith('/api/'):
+        response.headers['Cache-Control'] = 'no-store'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    return response
+
+
+async def broadcast_log(message, level="info"):
+    entry = dict(message=message, level=level)
+    state.log_history.append(entry)
+    state.log_history = state.log_history[-200:]
+    for client in tuple(state.websocket_clients):
+        try:
+            await client.send_json(entry)
         except Exception:
-            disconnected.add(ws)
-    state.websocket_clients -= disconnected
+            state.websocket_clients.discard(client)
 
 
 @app.get("/api/status")
-async def get_status():
-    settings = load_settings()
+async def status():
     profile = load_profile()
-    stats = storage.get_stats()
+    scan_active = worker_running('scan')
+    coverage_active = worker_running('coverage_progress')
+    mode = state.current_mode if state.is_running else 'discovery' if scan_active else 'employer_research' if coverage_active else 'idle'
+    return dict(is_running=state.is_running or scan_active or coverage_active, current_mode=mode,
+                chrome_connected=False, discovery_requires_login=False, stats=storage.get_stats(),
+                limits=load_config("settings").get("limits", {}),
+                candidate_name=profile.get("personal", {}).get("full_name", ""),
+                target_roles=profile.get("career_details", {}).get("target_roles", []))
 
-    # Check Chrome CDP port 9222 availability
-    chrome_connected = False
+
+@app.get("/api/jobs")
+async def jobs(include_excluded: bool = False):
+    profile = load_profile()
+    def snapshot():
+        key = (discovery.path, Path(discovery.path).stat().st_mtime_ns, include_excluded,
+               hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest())
+        with snapshot_lock:
+            if key not in snapshot_cache:
+                if len(snapshot_cache) > 5:
+                    snapshot_cache.clear()
+                snapshot_cache[key] = discovery.snapshot(profile, include_excluded)
+            return snapshot_cache[key]
+    return await asyncio.to_thread(snapshot)
+
+
+@app.get('/api/jobs/{job_id}')
+async def job_detail(job_id: str):
+    if len(job_id) > 200:
+        raise HTTPException(404, 'Saved listing not found')
+    result = await asyncio.to_thread(discovery.get_job, job_id, load_profile())
+    if result is None:
+        raise HTTPException(404, 'Listing unavailable; absence is not proof that it closed')
+    return result
+
+
+@app.get('/api/employers')
+async def employers():
+    return await asyncio.to_thread(employer_directory, base_dir, discovery)
+
+
+@app.get('/api/coverage')
+async def coverage():
+    return discovery.meta('coverage_progress') or {'status': 'idle', 'completed': 0, 'total': 0}
+
+
+class CoverageRequest(BaseModel):
+    limit: int = Field(default=40, ge=1, le=700)
+
+
+async def run_coverage(limit, targets=None):
+    loop = asyncio.get_running_loop()
+    def notify(message):
+        asyncio.run_coroutine_threadsafe(broadcast_log(message), loop)
     try:
-        import urllib.request
-        req = urllib.request.Request("http://127.0.0.1:9222/json/version")
-        with urllib.request.urlopen(req, timeout=1.0) as resp:
-            if resp.status == 200:
-                chrome_connected = True
-    except Exception:
-        chrome_connected = False
+        if targets:
+            before = json.loads((base_dir / 'config/discovery_sources.json').read_text())
+            names = {source['name'] for source in before['sources']}
+            result = await asyncio.to_thread(expand_coverage, base_dir, discovery, state.stop, limit, notify, targets, False)
+            registry = json.loads((base_dir / 'config/discovery_sources.json').read_text())
+            candidates = [dict(source, enabled=True, detail_limit=0) for source in registry['sources'] if source['name'] not in names or (source.get('employer_id') in targets and source.get('activation_status') in ('pending_retrieval', 'retrieval_failed'))]
+            candidate_names = {source['name'] for source in candidates}
+            if candidates and not state.stop.is_set():
+                await asyncio.to_thread(scan_sources, base_dir, discovery, load_profile(), state.stop, notify, candidates)
+                checks = discovery.meta('sources') or {}
+                for source in registry['sources']:
+                    if source['name'] in candidate_names:
+                        check = checks.get(source['name'], {})
+                        source['enabled'] = check.get('status') in ('ok', 'partial') and check.get('coverage', {}).get('listings_complete', False)
+                        source['activation_status'] = 'retrieval_verified' if source['enabled'] else 'retrieval_failed'
+                path = base_dir / 'config/discovery_sources.json'
+                temporary = path.with_suffix('.tmp')
+                temporary.write_text(json.dumps(registry, indent=2, ensure_ascii=False))
+                temporary.replace(path)
+                AlertStore(discovery).observe(await asyncio.to_thread(discovery.snapshot, load_profile()))
+        else:
+            result = await asyncio.to_thread(expand_coverage, base_dir, discovery, state.stop, limit, notify)
+        await broadcast_log(f"Employer research {result['status']}: {result['completed']} companies checked; {result['boards_found']} new linked feeds. Refresh job discovery to assess their listings.", 'success')
+    except Exception as error:
+        await broadcast_log(f'Employer research failed: {error}', 'error')
+        progress = discovery.meta('coverage_progress') or {}
+        progress.update(status='error', error=str(error))
+        discovery.meta('coverage_progress', progress)
+    finally:
+        state.is_running = False
+        state.current_mode = 'idle'
+        release_lease()
 
-    return {
-        "is_running": state.is_running,
-        "current_mode": state.current_mode,
-        "chrome_connected": chrome_connected,
-        "stats": stats,
-        "limits": settings.get("limits", {}),
-        "candidate_name": profile.get("personal", {}).get("full_name", ""),
-        "target_roles": profile.get("career_details", {}).get("target_roles", [])
-    }
+
+def acquire_lease():
+    if state.is_running or worker_running('scan') or worker_running('coverage_progress'):
+        raise HTTPException(409, 'A discovery or employer research run is already active')
+    lease = DiscoveryLease(discovery.path)
+    if not lease.acquire():
+        raise HTTPException(409, 'Another process is already searching or researching employers')
+    state.lease = lease
+
+
+def release_lease():
+    if state.lease:
+        state.lease.release()
+        state.lease = None
+
+
+async def scheduled_research(targets):
+    acquire_lease()
+    state.stop.clear()
+    state.is_running = True
+    state.current_mode = 'employer_research'
+    state.active_task = asyncio.create_task(run_coverage(len(targets), targets))
+
+
+@app.post('/api/coverage/start')
+async def start_coverage(request: CoverageRequest):
+    acquire_lease()
+    state.stop.clear()
+    state.is_running = True
+    state.current_mode = 'employer_research'
+    state.active_task = asyncio.create_task(run_coverage(request.limit))
+    return {'status': 'ok', 'message': 'Researching official employer pages. A linked feed is not an eligibility guarantee.'}
+
+
+@app.get("/api/discovery/sources")
+async def sources():
+    return json.loads((base_dir / "config/discovery_sources.json").read_text())
+
+
+@app.get('/api/apply-assistant/profile')
+async def apply_profile():
+    return JSONResponse(export_apply_profile(load_profile()), headers={
+        'Cache-Control': 'no-store',
+        'Content-Disposition': 'attachment; filename="private-apply-profile.json"',
+    })
+
+
+@app.get('/api/apply-assistant/extension')
+async def apply_extension():
+    return Response(extension_archive(base_dir), media_type='application/zip', headers={
+        'Content-Disposition': 'attachment; filename="review-and-fill.zip"',
+        'Cache-Control': 'no-store',
+    })
+
+
+async def run_discovery():
+    loop = asyncio.get_running_loop()
+    def notify(message):
+        asyncio.run_coroutine_threadsafe(broadcast_log(message), loop)
+    try:
+        snapshot = await asyncio.to_thread(scan_sources, base_dir, discovery, load_profile(), state.stop, notify)
+        await asyncio.to_thread(AlertStore(discovery).observe, snapshot)
+        counts = snapshot["counts"]
+        schedule = discovery.meta('engine_schedule') or {}
+        schedule['next_scan'] = (datetime.now(timezone.utc) + timedelta(hours=0 if snapshot.get('scan', {}).get('status') == 'stopped' else 6)).isoformat()
+        discovery.meta('engine_schedule', schedule)
+        await broadcast_log(f'Discovery {snapshot["scan"]["status"]}: {counts["candidates"]} candidates for review; {counts["excluded"]} excluded. No applications submitted.', "success")
+    except Exception as error:
+        scan = discovery.meta("scan") or {}
+        scan.update(status="error", error=str(error))
+        discovery.meta("scan", scan)
+        await broadcast_log(f"Discovery failed: {error}", "error")
+    finally:
+        state.is_running = False
+        state.current_mode = "idle"
+        release_lease()
+
+
+@app.post("/api/discovery/start")
+@app.post("/api/run/search")
+async def start_search():
+    acquire_lease()
+    state.stop.clear()
+    state.is_running = True
+    state.current_mode = "discovery"
+    state.active_task = asyncio.create_task(run_discovery())
+    await broadcast_log("Searching public employer feeds by employer priority. No login, Chrome, AI key or application required.")
+    return dict(status="ok", mode="discovery")
+
+
+@app.post("/api/stop")
+async def stop():
+    state.stop.set()
+    discovery.meta('coverage_stop', True)
+    discovery.meta('scan_stop', True)
+    if state.is_running:
+        state.current_mode = "stopping"
+    await broadcast_log("Stop requested. Finishing current employer request; saved jobs remain visible.", "warning")
+    return dict(status="ok", message="Stop requested; current source may take time to finish")
+
+
+@app.post("/api/run/copilot")
+async def copilot():
+    raise HTTPException(409, "Legacy browser automation is paused. Use Apply assistant for supervised extension drafts; searching and autofill never auto-submit.")
+
+
+@app.get("/api/applications")
+async def applications(limit: int = 25):
+    return storage.get_recent_applications(limit=max(1, min(limit, 200)))
 
 
 @app.get("/api/profile")
-async def get_profile():
+async def profile():
     return load_profile()
+
+
+@app.get("/api/settings")
+async def settings():
+    return load_config("settings")
 
 
 @app.post("/api/profile")
 async def update_profile(updated: dict):
-    profile_path = base_dir / "config" / "profile.yaml"
-    with open(profile_path, "w", encoding="utf-8") as f:
-        yaml.dump(updated, f, sort_keys=False, allow_unicode=True)
-    await broadcast_log("Candidate profile successfully updated.", level="success")
-    return {"status": "ok", "message": "Profile updated"}
-
-
-@app.get("/api/settings")
-async def get_settings():
-    return load_settings()
+    if not isinstance(updated.get("career_details"), dict) or not isinstance(updated.get("skills_and_experience"), dict):
+        raise HTTPException(422, "Career details and skills are required")
+    import math
+    career = updated['career_details']
+    experience = updated['skills_and_experience']
+    for value in [career.get('minimum_ctc_inr', 500000), career.get('stretch_years', 1), career.get('maximum_required_years', 1), experience.get('total_years_experience', 0.5)]:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise HTTPException(422, 'Salary and experience must be non-negative finite numbers')
+    for value in [career.get('preferred_work_types', []), career.get('excluded_states', []), career.get('role_keywords', []), career.get('salary_floor_exempt_categories', ['mnc', 'product']), experience.get('skills', [])]:
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise HTTPException(422, 'Work types, excluded states and skills must be lists of strings')
+    (base_dir / "config/profile.yaml").write_text(yaml.safe_dump(updated, sort_keys=False, allow_unicode=True))
+    return dict(status="ok", message="Profile saved; existing jobs re-evaluated on refresh")
 
 
 @app.post("/api/settings")
 async def update_settings(updated: dict):
-    settings_path = base_dir / "config" / "settings.yaml"
-    with open(settings_path, "w", encoding="utf-8") as f:
-        yaml.dump(updated, f, sort_keys=False, allow_unicode=True)
-    await broadcast_log("Settings updated successfully.", level="success")
-    return {"status": "ok", "message": "Settings updated"}
-
-
-@app.get("/api/applications")
-async def get_applications(limit: int = 25):
-    return storage.get_recent_applications(limit=limit)
+    (base_dir / "config/settings.yaml").write_text(yaml.safe_dump(updated, sort_keys=False, allow_unicode=True))
+    return dict(status="ok")
 
 
 @app.post("/api/resume/upload")
-async def upload_resume(file: UploadFile = File(...)):
-    resume_dest = base_dir / "resumes" / "resume.pdf"
-    resume_dest.parent.mkdir(parents=True, exist_ok=True)
-
-    contents = await file.read()
-    with open(resume_dest, "wb") as f:
-        f.write(contents)
-
-    await broadcast_log(f"New resume PDF received ({len(contents)} bytes). Triggering auto-sync...", level="info")
-
-    settings = load_settings()
-    sync_engine = ResumeSync(base_dir, settings)
-    synced = sync_engine.auto_sync_if_needed()
-
-    if synced:
-        await broadcast_log("Profile automatically extracted & synced from new resume!", level="success")
-    else:
-        await broadcast_log("Resume saved at resumes/resume.pdf.", level="info")
-
-    return {"status": "ok", "synced": synced}
-
-
-class SearchRequest(BaseModel):
-    platform: str = "all"
-    query: str = "Flutter Developer"
-    location: str = "Remote"
-    limit: int = 20
-    mode: str = "autonomous"
-
-
-@app.post("/api/run/copilot")
-async def start_copilot(background_tasks: BackgroundTasks):
-    if state.is_running:
-        return {"status": "error", "message": "Agent is already running"}
-
-    state.is_running = True
-    state.current_mode = "copilot"
-    background_tasks.add_task(run_copilot_loop)
-    await broadcast_log("🚀 Wrangler Co-Pilot started. Watching active Chrome tabs across LinkedIn, Naukri, Wellfound, Indeed, MNCs...", level="success")
-    return {"status": "ok", "mode": "copilot"}
-
-
-@app.post("/api/run/search")
-async def start_search(req: SearchRequest, background_tasks: BackgroundTasks):
-    if state.is_running:
-        return {"status": "error", "message": "Agent is already running"}
-
-    state.is_running = True
-    state.current_mode = "search"
-    background_tasks.add_task(run_search_loop, req.platform, req.query, req.location, req.limit, req.mode)
-    await broadcast_log(f"🚀 Batch Apply started on [{req.platform.upper()}]: '{req.query}' in '{req.location}' (Limit: {req.limit})", level="success")
-    return {"status": "ok", "mode": "search"}
-
-
-@app.post("/api/stop")
-async def stop_agent():
-    if not state.is_running:
-        return {"status": "ok", "message": "Agent was not running"}
-
-    state.is_running = False
-    state.current_mode = "idle"
-    if state.active_task and not state.active_task.done():
-        state.active_task.cancel()
-
-    await broadcast_log("🛑 Agent stopped by user.", level="warning")
-    return {"status": "ok", "message": "Agent stopped"}
-
-
-async def run_copilot_loop():
-    settings = load_settings()
-    profile = load_profile()
-    bridge = BrowserBridge(cdp_url=settings.get("browser", {}).get("cdp_endpoint", "http://localhost:9222"))
-
-    try:
-        browser, context, page = await bridge.connect()
-        await broadcast_log("Connected to Google Chrome on CDP port 9222.", level="success")
-    except Exception as e:
-        await broadcast_log(f"Failed to connect to Chrome: {e}", level="error")
-        state.is_running = False
-        state.current_mode = "idle"
-        return
-
-    stealth = StealthDriver()
-    resolver = DeterministicResolver(profile)
-    llm_router = LLMRouter(settings, profile, storage)
-
-    adapters = [
-        LinkedInAdapter(resolver, llm_router, stealth, storage, settings),
-        NaukriAdapter(resolver, llm_router, stealth, storage, settings),
-        WellfoundAdapter(resolver, llm_router, stealth, storage, settings),
-        IndeedAdapter(resolver, llm_router, stealth, storage, settings),
-        GlassdoorAdapter(resolver, llm_router, stealth, storage, settings),
-        WorkdayAdapter(resolver, llm_router, stealth, storage, settings),
-        GreenhouseAdapter(resolver, llm_router, stealth, storage, settings),
-        LeverAdapter(resolver, llm_router, stealth, storage, settings),
-        AshbyAdapter(resolver, llm_router, stealth, storage, settings)
-    ]
-
-    last_url = ""
-    try:
-        while state.is_running:
-            await asyncio.sleep(2.0)
-            active_page = await bridge.get_active_page()
-            url = active_page.url
-
-            if not url or url.startswith("chrome://") or url.startswith("about:"):
-                continue
-
-            if url == last_url:
-                continue
-
-            for adapter in adapters:
-                if await adapter.can_handle(active_page):
-                    await broadcast_log(f"Detected job application on: {url[:60]}...", level="info")
-                    result = await adapter.process_application(active_page, mode="copilot")
-                    status = result.get("status")
-
-                    if status == "AUTOFILLED_PENDING_REVIEW":
-                        await broadcast_log(f"🎉 Autofilled: {result.get('job_title')} at {result.get('company_name')}! Check Chrome to Submit.", level="success")
-                        storage.log_application(
-                            platform=result.get("platform", "job"),
-                            job_title=result.get("job_title", "Job"),
-                            company_name=result.get("company_name", "Company"),
-                            job_url=url,
-                            status="AUTOFILLED_PENDING_REVIEW",
-                            mode="copilot",
-                            notes="Autofilled via GUI Co-Pilot"
-                        )
-                        last_url = url
-                    elif status == "SUBMITTED":
-                        await broadcast_log(f"✅ Submitted application: {result.get('job_title')}", level="success")
-                        storage.log_application(
-                            platform=result.get("platform", "job"),
-                            job_title=result.get("job_title", "Job"),
-                            company_name=result.get("company_name", "Company"),
-                            job_url=url,
-                            status="SUBMITTED",
-                            mode="copilot",
-                            notes="Submitted via GUI Co-Pilot"
-                        )
-                        last_url = url
-                    else:
-                        msg = result.get("message") or status or "No apply form opened"
-                        await broadcast_log(f"ℹ️ {result.get('job_title', 'Job')} at {result.get('company_name', 'Company')}: {msg}", level="warning")
-                        last_url = url
-                    break
-    except asyncio.CancelledError:
-        pass
-    except Exception as e:
-        await broadcast_log(f"Co-Pilot error: {e}", level="error")
-    finally:
-        await bridge.disconnect()
-        state.is_running = False
-        state.current_mode = "idle"
-        await broadcast_log("Co-Pilot disconnected cleanly.", level="info")
-
-
-async def run_search_loop(platform: str, query: str, location: str, limit: int, mode: str):
-    settings = load_settings()
-    profile = load_profile()
-    bridge = BrowserBridge(cdp_url=settings.get("browser", {}).get("cdp_endpoint", "http://localhost:9222"))
-
-    try:
-        browser, context, page = await bridge.connect()
-        await broadcast_log(f"Connected to Chrome for Batch Search on {platform.upper()}.", level="success")
-    except Exception as e:
-        await broadcast_log(f"Failed to connect to Chrome: {e}", level="error")
-        state.is_running = False
-        state.current_mode = "idle"
-        return
-
-    stealth = StealthDriver()
-    resolver = DeterministicResolver(profile)
-    llm_router = LLMRouter(settings, profile, storage)
-
-    adapters_dict = {
-        "linkedin": LinkedInAdapter(resolver, llm_router, stealth, storage, settings),
-        "naukri": NaukriAdapter(resolver, llm_router, stealth, storage, settings),
-        "wellfound": WellfoundAdapter(resolver, llm_router, stealth, storage, settings),
-        "indeed": IndeedAdapter(resolver, llm_router, stealth, storage, settings),
-        "glassdoor": GlassdoorAdapter(resolver, llm_router, stealth, storage, settings),
-        "workday": WorkdayAdapter(resolver, llm_router, stealth, storage, settings),
-        "greenhouse": GreenhouseAdapter(resolver, llm_router, stealth, storage, settings),
-        "lever": LeverAdapter(resolver, llm_router, stealth, storage, settings),
-        "ashby": AshbyAdapter(resolver, llm_router, stealth, storage, settings)
-    }
-
-    batch_runner = BatchRunner(adapters_dict, storage, stealth, settings, log_callback=broadcast_log)
-
-    try:
-        await batch_runner.run_batch_search(
-            page=page,
-            platform=platform,
-            keywords=query,
-            location=location,
-            mode=mode,
-            max_jobs=limit
-        )
-        await broadcast_log(f"Batch apply run completed for {platform.upper()}.", level="success")
-    except asyncio.CancelledError:
-        await broadcast_log("Batch run cancelled by user.", level="warning")
-    except Exception as e:
-        await broadcast_log(f"Batch run error: {e}", level="error")
-    finally:
-        await bridge.disconnect()
-        state.is_running = False
-        state.current_mode = "idle"
+async def upload_resume():
+    raise HTTPException(409, "Automatic external AI parsing is paused. Discovery uses the verified profile and needs no resume upload.")
 
 
 @app.websocket("/ws/logs")
 async def websocket_logs(websocket: WebSocket):
+    if websocket.headers.get("origin") not in origins and websocket.headers.get("origin") != f"http://{websocket.headers.get('host')}":
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     state.websocket_clients.add(websocket)
     try:
-        # Send history
         for entry in state.log_history[-40:]:
             await websocket.send_json(entry)
         while True:
-            # Keep alive ping
             await websocket.receive_text()
     except WebSocketDisconnect:
-        state.websocket_clients.remove(websocket)
+        pass
+    finally:
+        state.websocket_clients.discard(websocket)
 
 
-# Mount static web directory
-web_dir = base_dir / "web"
-if web_dir.exists():
-    app.mount("/", StaticFiles(directory=str(web_dir), html=True), name="static")
+@app.get('/api/engine')
+async def engine_status():
+    return engine.status() if engine else dict(running=False, enabled=False, reason='Background service not running')
+
+
+class EngineSettings(BaseModel):
+    enabled: bool
+
+
+@app.post('/api/engine/settings')
+async def engine_settings(request: EngineSettings):
+    discovery.meta('engine_settings', dict(enabled=request.enabled))
+    if not request.enabled:
+        await stop()
+        if engine:
+            engine.assert_power(False)
+    return dict(enabled=request.enabled)
+
+
+@app.get('/api/alerts')
+async def alerts(before: int | None = None):
+    return await asyncio.to_thread(AlertStore(discovery).listing, before)
+
+
+@app.post('/api/alerts/claim')
+async def claim_alerts():
+    alerts_store = AlertStore(discovery)
+    await asyncio.to_thread(alerts_store.digest)
+    with discovery.connect() as connection:
+        pending = connection.execute("SELECT 1 FROM alerts WHERE (state='pending' AND delivery_at<=?) OR (state='claimed' AND lease_until<?) LIMIT 1", (datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat())).fetchone()
+    if not pending:
+        return dict(token=None, items=[])
+    snapshot = await asyncio.to_thread(discovery.snapshot, load_profile())
+    return await asyncio.to_thread(alerts_store.claim, snapshot['jobs'])
+
+
+class AlertAction(BaseModel):
+    ids: list[int] = Field(max_length=100)
+    token: str = Field(default='', max_length=100)
+    action: Literal['read', 'requested', 'release']
+
+
+@app.post('/api/alerts/ack')
+async def acknowledge_alerts(request: AlertAction):
+    alerts_store = AlertStore(discovery)
+    if request.action == 'read':
+        await asyncio.to_thread(alerts_store.read, request.ids)
+    else:
+        await asyncio.to_thread(alerts_store.acknowledge, request.ids, request.token, request.action == 'release')
+    return dict(status='ok')
+
+
+app.mount("/", StaticFiles(directory=str(base_dir / "web"), html=True), name="static")
