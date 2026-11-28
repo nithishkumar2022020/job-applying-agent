@@ -1,5 +1,5 @@
 (() => {
-  if(globalThis.WranglerApply?.api_version===2)return;
+  if(globalThis.WranglerApply?.api_version===3)return;
   globalThis.WranglerApply?.cancel?.();
   let plan=null, cancelled=false, busy=false;
   const visible=element=>{
@@ -133,6 +133,15 @@
     plan.token=crypto.randomUUID();plan.created=Date.now();
     return serialize();
   }
+  function describeUnresolved(request){
+    if(busy||!plan||request?.token!==plan.token||Date.now()-plan.created>300000||plan.url!==location.href||blocked())return {status:'handoff',fields:[]};
+    const fields=plan.fields.filter(field=>field.canMap&&!field.key&&fresh(field)&&empty(field.element)).slice(0,30).map(field=>{
+      const descriptor=field.descriptor;
+      return {id:field.id,label:title(descriptor).slice(0,500),context:descriptor.context.slice(0,500),name:descriptor.name.slice(0,240),
+        autocomplete:descriptor.autocomplete.slice(0,100),type:descriptor.type.slice(0,30),placeholder:descriptor.placeholder.slice(0,500)};
+    });
+    return {status:'unresolved',fields};
+  }
   async function fill(request){
     if(busy||!plan||request.token!==plan.token||request.approved!==true||Date.now()-plan.created>300000||location.href!==plan.url)return {status:'handoff',message:'Preview expired, page changed or approval missing. Scan again.',filled:[]};
     const current=plan;plan=null;
@@ -186,5 +195,5 @@
       return {status:'review_required',filled,skipped,message:'Approved profile values entered. Review every field and rescan if new dependent fields appeared. Upload documents and submit manually; no Apply, Next or Submit control was clicked.'};
     }finally{busy=false;document.removeEventListener('submit',preventSubmit,true);}
   }
-  globalThis.WranglerApply={api_version:2,preview,resolve,fill,status:()=>({busy}),cancel:()=>{cancelled=true;return {status:'stopping'};}};
+  globalThis.WranglerApply={api_version:3,preview,resolve,describeUnresolved,fill,status:()=>({busy}),cancel:()=>{cancelled=true;return {status:'stopping'};}};
 })();

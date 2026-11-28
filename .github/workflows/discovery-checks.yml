@@ -23,9 +23,12 @@ jobs:
       - run: node --check web/map.js
       - run: node --check web/map-3d.js
       - run: node --check extension/popup.js && node --check extension/autofill.js
+      - run: node --check extension/submission.js
       - run: python -m pip install playwright
       - run: python -m playwright install --with-deps chromium
       - run: python tests/check_apply_browser.py
+      - run: python tests/check_submission_browser.py
+      - run: python tests/check_submission_popup.py
       - run: python tests/check_profile_browser.py
       - name: Check live and static workspace
         run: |

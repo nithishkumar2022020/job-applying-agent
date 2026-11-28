@@ -2,7 +2,7 @@ import io
 import zipfile
 
 
-EXTENSION_FILES = ('manifest.json', 'rules.js', 'autofill.js', 'popup.html', 'popup.css', 'popup.js',
+EXTENSION_FILES = ('manifest.json', 'rules.js', 'autofill.js', 'submission.js', 'popup.html', 'popup.css', 'popup.js',
                    'icons/compass.svg', 'icons/icon-16.png', 'icons/icon-32.png', 'icons/icon-48.png', 'icons/icon-128.png')
 
 

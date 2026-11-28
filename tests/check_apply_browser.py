@@ -119,6 +119,23 @@ def main():
         assert any(field['review_required'] for field in plan['fields'] if field['adapter'] == 'combobox')
         assert not any(page.locator('#'+identifier).input_value() for identifier in ['candidate', 'emailAddress', 'months', 'address'])
         unclear = next(field for field in plan['manual'] if field['label'] == 'Application display text')
+        descriptors = page.evaluate('token=>WranglerApply.describeUnresolved({token})', plan['token'])
+        assert descriptors['status'] == 'unresolved'
+        assert unclear['id'] in [field['id'] for field in descriptors['fields']]
+        for field in descriptors['fields']:
+            assert set(field) == {'id', 'label', 'context', 'name', 'autocomplete', 'type', 'placeholder'}
+        assert 'Fixture Candidate' not in str(descriptors)
+        assert 'careers.example.invalid' not in str(descriptors)
+        assert page.evaluate('WranglerApply.describeUnresolved({token:"stale"}).fields') == []
+        page.locator('#unclear').fill('Existing private answer')
+        assert unclear['id'] not in page.evaluate('token=>WranglerApply.describeUnresolved({token}).fields.map(field=>field.id)', plan['token'])
+        page.locator('#unclear').fill('')
+        page.locator('#unclear').evaluate('element=>element.placeholder="Changed"')
+        assert unclear['id'] not in page.evaluate('token=>WranglerApply.describeUnresolved({token}).fields.map(field=>field.id)', plan['token'])
+        page.locator('#unclear').evaluate('element=>element.removeAttribute("placeholder")')
+        page.locator('#unclear').evaluate('element=>element.disabled=true')
+        assert unclear['id'] not in page.evaluate('token=>WranglerApply.describeUnresolved({token}).fields.map(field=>field.id)', plan['token'])
+        page.locator('#unclear').evaluate('element=>element.disabled=false')
         reference = next(field for field in plan['manual'] if field['label'] == 'Email')
         old_token = plan['token']
         plan = page.evaluate('request=>WranglerApply.resolve(request)', {'token': old_token, 'mappings': [{'id': unclear['id'], 'key': 'full_name'}, {'id': reference['id'], 'key': 'email'}]})
@@ -155,6 +172,14 @@ def main():
             assert page.locator('#'+identifier).input_value() == ''
         assert page.locator('#real-name').input_value() == 'Fixture'
 
+        page.set_content('<form>'+''.join(f'<label>Application display text<input name="display{index}"></label>' for index in range(35))+'<label>Expected salary<input name="salary"></label></form>')
+        plan = page.evaluate('profile=>WranglerApply.preview(profile)', expanded)
+        described = page.evaluate('token=>WranglerApply.describeUnresolved({token})', plan['token'])
+        assert len(described['fields']) == 30
+        assert all(field['label'] == 'Application display text' for field in described['fields'])
+        page.locator('form').evaluate('form=>{const warning=document.createElement("p");warning.textContent="Verify you are human";form.append(warning)}')
+        assert page.evaluate('token=>WranglerApply.describeUnresolved({token}).fields', plan['token']) == []
+
         popup = browser.new_page()
         folder = BASE / 'extension'
         def popup_file(route):
@@ -166,13 +191,26 @@ def main():
                 route.fulfill(status=404, body='Not found')
         popup.route('https://extension-fixture.invalid/**', popup_file)
         popup.add_init_script('''
-          window.chrome={runtime:{getManifest:()=>({version:'0.2.0'})},tabs:{query:async()=>[{id:42,url:'https://careers.example.invalid/apply'}]},
+          window.activeId=42;window.permissionAllowed=true;window.aiCalls=[];window.permissionRequests=[];
+          window.fetch=async(url,options)=>{
+            window.aiCalls.push({url,options});
+            if(window.holdAI && options.method==='POST')await new Promise(done=>window.releaseAI=done);
+            if(window.failAI)return {ok:false,status:403};
+            if(window.networkFailure)throw new TypeError('Failed to fetch');
+            return {ok:true,json:async()=>options.method==='GET'?{enabled:!window.disabledAI,configured:!window.disabledAI,provider:'gemini',model:'fixture',message:window.disabledAI?'Disabled':'Ready'}:
+              {status:window.unavailableAI?'unavailable':'suggestions',message:'Provider unavailable',suggestions:[{id:'unclear',key:'full_name',reason:'<img src=x onerror=alert(1)>'},{id:'known',key:'full_name'},{id:'unclear',key:'invented'}]}};
+          };
+          window.chrome={runtime:{id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',getManifest:()=>({version:'0.3.0'})},
+          permissions:{request:async request=>{window.permissionRequests.push(request);return window.permissionAllowed;}},
+          tabs:{query:async()=>[{id:window.activeId,url:'https://careers.example.invalid/apply'}],
+            onActivated:{addListener:listener=>window.tabChanged=listener},onUpdated:{addListener:listener=>window.tabUpdated=listener}},
           storage:{session:{get:async()=>({candidate:{schema_version:1,fields:{full_name:'Fixture Candidate',first_name:'Fixture'}}}),set:async()=>{},remove:async()=>{}}},
           scripting:{executeScript:async request=>{
             if(request.files)return [];
             const [action,args]=request.args||[];
             const field={id:'known',label:'First name',key:'first_name',value:'Fixture',confidence:.98,reason:'Matched label',review_required:false};
             if(action==='preview')return [{result:{status:'preview',token:'old',fields:[field],manual:[{id:'unclear',label:'Display text',reason:'Choose a mapping',canMap:true}],message:'Fixture scan'}}];
+            if(action==='describeUnresolved')return [{result:{status:window.staleAI?'handoff':'unresolved',fields:window.staleAI?[]:[{id:'unclear',label:'Display text',context:'Personal details',name:'display',autocomplete:'',type:'text',placeholder:''}]}}];
             if(action==='resolve')return [{result:{status:'preview',token:'new',fields:[field,{...field,id:'unclear',label:'Display text',key:'full_name',value:'Fixture Candidate'}],manual:[],message:'Mappings updated'}}];
             if(action==='fill'){window.lastFill=args;return [{result:{message:'Fixture filled',filled:['First name','Display text'],skipped:[]}}];}
             return [{result:{status:'stopping'}}];
@@ -181,6 +219,37 @@ def main():
         popup.goto('https://extension-fixture.invalid/popup.html')
         popup.wait_for_function("!document.getElementById('preview').disabled")
         popup.locator('#preview').click()
+        popup.locator('#ai-panel summary').click()
+        assert popup.evaluate('window.aiCalls.length') == 0
+        assert popup.locator('#ai-suggest').is_disabled()
+        popup.evaluate('window.permissionAllowed=false')
+        popup.locator('#ai-connect').click()
+        popup.wait_for_function("document.getElementById('ai-status').textContent.includes('declined')")
+        assert popup.evaluate('window.aiCalls.length') == 0
+        popup.evaluate('window.permissionAllowed=true')
+        popup.evaluate('window.disabledAI=true')
+        popup.locator('#ai-connect').click()
+        popup.wait_for_function("document.getElementById('ai-status').textContent.includes('Disabled')")
+        assert popup.locator('#ai-suggest').is_disabled()
+        popup.evaluate('window.disabledAI=false')
+        popup.locator('#ai-connect').click()
+        popup.wait_for_function("document.getElementById('ai-status').textContent.includes('Ready')")
+        assert popup.evaluate('window.permissionRequests[0].origins') == ['http://127.0.0.1:8011/*']
+        assert popup.locator('#ai-suggest').is_disabled()
+        popup.locator('#ai-consent').check()
+        popup.locator('#ai-suggest').click()
+        popup.wait_for_function("document.getElementById('ai-status').textContent.includes('1 AI suggestions')")
+        assert popup.locator('#manual [data-map]').input_value() == ''
+        assert popup.locator('#manual option[data-ai]').count() == 1
+        assert popup.locator('#manual img').count() == 0
+        assert popup.evaluate('window.lastFill') is None
+        payload = popup.evaluate('JSON.parse(window.aiCalls[2].options.body)')
+        assert set(payload) == {'approved', 'fields', 'available_keys'}
+        assert payload['approved'] is True
+        assert payload['available_keys'] == ['first_name', 'full_name']
+        assert 'Fixture' not in str(payload) and 'https://' not in str(payload)
+        assert popup.evaluate('window.aiCalls[2].options.credentials') == 'omit'
+        assert popup.evaluate('window.aiCalls[2].options.headers') == {'Content-Type': 'application/json'}
         popup.locator('#approve').check()
         assert popup.locator('#fill').is_enabled()
         popup.locator('#manual [data-map]').select_option('full_name')
@@ -193,10 +262,47 @@ def main():
         assert popup.evaluate('window.lastFill.token') == 'new'
         assert popup.evaluate('window.lastFill.ids.length') == 2
         assert popup.locator('#stop').is_enabled()
+
+        def scan_for_ai():
+            popup.locator('#preview').click()
+            popup.locator('#ai-consent').check()
+
+        scan_for_ai()
+        popup.evaluate('window.failAI=true')
+        popup.locator('#ai-suggest').click()
+        popup.wait_for_function("document.getElementById('ai-status').textContent.includes('ROLEATLAS_AGENT_EXTENSION_ID=')")
+        assert popup.locator('#manual [data-map]').is_enabled()
+        popup.evaluate('window.failAI=false;window.unavailableAI=true')
+        popup.locator('#ai-suggest').click()
+        popup.wait_for_function("document.getElementById('ai-status').textContent.includes('Provider unavailable')")
+        assert popup.locator('#manual option[data-ai]').count() == 0
+        popup.evaluate('window.unavailableAI=false;window.networkFailure=true')
+        popup.locator('#ai-suggest').click()
+        popup.wait_for_function("document.getElementById('ai-status').textContent.includes('Start the backend')")
+        assert popup.locator('#manual [data-map]').is_enabled()
+        popup.evaluate('window.networkFailure=false')
+        popup.evaluate('window.failAI=false;window.holdAI=true')
+        popup.locator('#ai-suggest').click()
+        popup.wait_for_function('Boolean(window.releaseAI)')
+        popup.locator('#manual [data-map]').select_option('first_name')
+        popup.evaluate('window.releaseAI()')
+        popup.wait_for_function("!document.getElementById('ai-suggest').disabled")
+        assert popup.locator('#manual [data-map]').input_value() == 'first_name'
+        assert popup.locator('#manual option[data-ai]').count() == 0
+
+        for change in ['window.activeId=99;window.tabChanged()', 'window.tabUpdated(42,{status:"loading"})', 'window.staleAI=true']:
+            popup.evaluate('window.activeId=42;window.staleAI=false;window.releaseAI=null')
+            scan_for_ai()
+            popup.locator('#ai-suggest').click()
+            popup.wait_for_function('Boolean(window.releaseAI)')
+            popup.evaluate(change+';window.releaseAI()')
+            popup.wait_for_function('!aiBusy')
+            assert popup.locator('#manual option[data-ai]').count() == 0
+
         popup.close()
 
         browser.close()
-    print('PASS: site-independent field matching, native dropdowns, linked comboboxes, textarea, units/phone transformations, explicit remapping, stale-option protection, approval/Stop, no submission, third-party/sensitive guards and dynamic-form review')
+    print('PASS: deterministic matching/fill, no submission, metadata-only AI descriptors (30-field limit), opt-in permission/consent, unselected key-only suggestions, backend denial/unavailable/network fallback and stale/navigation/selection guards (mocked backend; no live AI calls)')
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
-# Field-aware autofill — extension 0.2.0
+# Field-aware autofill — extension 0.3.0
 
-The extension identifies individual form controls rather than relying on a template for three ATS websites. Matching and filling happen locally on the user-opened HTTPS page. This is a deterministic DOM/profile matching assistant, not an LLM agent and not autonomous application submission. No page contents, answers or profile fields are sent to an external AI service.
+The extension identifies individual form controls rather than relying on a template for three ATS websites. Deterministic matching and filling happen locally on the user-opened HTTPS page. An optional, explicitly approved AI step suggests profile-key mappings for unresolved fields only. It never fills automatically or submits an application.
 
 ## Use
 
@@ -12,9 +12,21 @@ Reload the unpacked extension and refresh the employer tab once to replace old i
 2. Inspect each suggested value, its mapped profile key, match explanation and dropdown choice. Strong matches are preselected; uncertain or custom-autocomplete matches require selection.
 3. For an uncertain field, choose the right known profile detail using its picker. Select **Update preview with my mappings**; the old approval/token is invalidated. Sensitive/third-party/unsupported controls cannot be promoted this way.
 4. Give fresh per-preview approval and select **Fill approved fields only**. Check the actual form, especially autocomplete selections.
-5. If choosing a country/degree exposes new dependent fields, scan and approve again. Upload documents and submit manually. There is no automatic Next/Apply/Submit step.
+5. If choosing a country/degree exposes new dependent fields, scan and approve again. Upload documents and complete remaining answers yourself. Submit manually or use the separate **Final submission — separate approval** preview on supported native forms. There is no automatic Next/Apply/Submit sequence.
 
 ## Matching
+
+### Optional local AI mapping
+
+Open **Optional AI mapping assistant → Connect local AI** to request the single optional permission `http://127.0.0.1:8011/*`. No permission is requested or backend contacted on startup. The standard permissions remain `activeTab`, `scripting`, `storage`; no broad hosts or cloud endpoints are granted.
+
+The panel displays `chrome.runtime.id`. Set that installed ID as `ROLEATLAS_AGENT_EXTENSION_ID` in the backend, explicitly enable the agent and configure the provider there, then restart it. Credentials belong only in the backend. A denied permission, disabled/unconfigured service, timeout, network failure or HTTP 403 leaves deterministic matching available. A 403 instructs you to allowlist the ID; this does not authorize access to private profile routes. Status comes from `GET /api/agent/status` and identifies the configured provider/model.
+
+After scanning, explicitly consent to sending labels and metadata to the **configured AI provider (Gemini by default)** and select **Suggest mappings for review**. Each request sends `approved:true`, at most 30 eligible unresolved descriptors (`id`, `label`, `context`, `name`, `autocomplete`, `type`, `placeholder`), and available known profile key names from `ApplyRules.keys` to `POST /api/agent/field-matches`. No profile values, existing answers, page bodies, titles or page URL are included. Labels/context/placeholder text are page-controlled metadata, so review the form before approving disclosure. Requests omit credentials and cannot redirect to another endpoint. No model credentials or cloud calls exist in the extension.
+
+Only empty, visible, enabled, unchanged, mappable unresolved fields are described; blocked fields and expired tokens return no descriptors. Responses are checked against freshly described fields and allowed keys. AI suggestions appear as **unselected options** in unresolved mapping pickers, never as filled values or selected mappings. Select a mapping yourself, update the preview, then give fresh fill approval. There is no freeform answer generation. Changing selections, rescanning, navigation or switching tabs discards pending suggestions. Consent resets on each new preview. AI mapping and filling never click Submit, Next or Apply. A separate final-submission preview can permit one explicit approved click on a supported native form; see `SUPERVISED_SUBMISSION.md`. No unattended/overnight submission authority is granted.
+
+### Deterministic rules
 
 - Recognises name/email/phone/social links, current address, education, graduation year, explicit full-time experience units and notice period. Uses explicit labels, ARIA labels/linked labels, browser autocomplete attributes, placeholders, field names/IDs, fieldsets and nearby section headings.
 - Label/autocomplete disagreement requires review. Names inside reference, emergency-contact or manager sections are not matched to the applicant. Current address is not silently substituted for location preferences or country of birth.
@@ -29,6 +41,8 @@ Only visible, enabled, empty controls are eligible. Hidden/transparent controls,
 
 File uploads, radio/checkbox groups and consent, salaries, protected demographics, authorisation/visa attestations, identity/security questions and screening essays remain manual. Top-level HTML inputs/selects/textareas are scanned; embedded or shadow-root forms and unsupported widgets are not claimed as supported. HTTPS access is not employer verification: the user must verify the employer and the values before approval. Employers may autosave or otherwise react to input/selection events.
 
-Permissions remain `activeTab`, `scripting` and `storage`. There is no background updater, remote code loader, automatic submission, login automation or blocker bypass. Changes stay local on `gemini` until separately approved for pushing.
+Required permissions remain `activeTab`, `scripting` and `storage`, with only the optional loopback host described above. There is no background updater, remote code loader, automatic submission, login automation or blocker bypass. Changes stay local on `gemini` until separately approved for pushing.
 
 Validation includes synthetic applications on a non-ATS HTTPS domain, phrased/ARIA/camelCase labels, native dropdowns, textareas, linked comboboxes, unit/phone transformations, explicit remapping, conflicting signals, stale options, existing values, reference/sensitive fields, cancellation, preview replay and popup mapping-dirty approval guards. No real employer form or application is used in these tests.
+
+AI integration checks use a mocked local backend, including permission denial, metadata-only payloads, unselected suggestions, invalid keys, backend 403, changed selections and navigation/stale responses. They make no live provider calls.

@@ -1,13 +1,30 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Review & Fill</title><link rel="stylesheet" href="popup.css"></head><body>
-<header class="extension-brand"><img src="icons/icon-48.png" width="40" height="40" alt=""><div><span class="brand-name">RoleAtlas</span><h1>Review &amp; Fill</h1></div></header><p>Supervised drafts, not automatic submission or blocker bypass.</p>
+<header class="extension-brand"><img src="icons/icon-48.png" width="40" height="40" alt=""><div><span class="brand-name">RoleAtlas</span><h1>Review &amp; Fill</h1></div></header><p>Supervised applications. Every fill and final submission needs separate approval. No blocker bypass.</p>
 <p id="version"></p><details><summary>Updating this extension</summary><p>For personal development, load the repository's extension folder once. After trusted local changes or a reviewed Git update, reload from chrome://extensions or edge://extensions and refresh the employer tab. ZIP copies do not update with the repository. This extension never downloads or executes remote code.</p></details>
 <label>Import your private dashboard profile<input id="import" type="file" accept="application/json,.json"></label>
 <p id="profile">No profile loaded. Export it from the dashboard's Apply assistant tab.</p>
 <button id="forget">Forget profile</button><button id="preview" disabled>Scan form fields</button>
 <p id="status" role="status">Open a trusted HTTPS application form. Field matching runs locally from labels, accessibility hints, names and section context—not a fixed website template.</p>
 <div id="fields"></div><div id="manual"></div>
+<details id="ai-panel"><summary>Optional AI mapping assistant</summary>
+<p>Ask your configured AI provider (Gemini by default) for key-only mapping suggestions. Credentials stay in the local backend. No automatic filling or submission.</p>
+<p id="extension-id"></p><p>Allow this installed ID in the backend with ROLEATLAS_AGENT_EXTENSION_ID. Enable and configure the provider there; no credentials belong in this extension.</p>
+<button id="ai-connect">Connect local AI</button><p id="ai-status" role="status">Not connected. Deterministic matching works without AI.</p>
+<label><input id="ai-consent" type="checkbox">I approve sending up to 30 unresolved field labels and metadata (context, name, autocomplete, type, placeholder) and available profile key names to the configured AI provider (Gemini by default), through the local backend. No profile values, filled answers, page body or URL are sent.</label>
+<button id="ai-suggest" disabled>Suggest mappings for review</button>
+</details>
 <button id="resolve" disabled>Update preview with my mappings</button>
 <label class="consent"><input id="approve" type="checkbox">I checked this employer, job and every selected value. I approve entering these details; the employer may autosave them.</label>
 <button id="fill" disabled>Fill approved fields only</button><button id="stop">Stop filling</button>
-<p>Never fills passwords, salary guesses, screening essays, demographics or consent. No Apply, Next or Submit clicks. CAPTCHA/login requires your action.</p>
+<p>Filling never clicks Apply, Next or Submit. Passwords, salary guesses, screening essays, demographics and consent stay manual. CAPTCHA/login requires your action.</p>
+<details><summary>Final submission — separate approval</summary>
+<p>Review every answer, document and consent on the employer page first. Only a single, clearly labelled final application button in a supported native form can be clicked. Other sites require manual submission.</p>
+<button id="submission-preview">Preview final submission</button>
+<p id="submission-status" role="status">Nothing will be submitted without a fresh final preview and your explicit approval.</p>
+<p id="submission-history">No final-click activity recorded in this extension session.</p>
+<label class="consent"><input id="submission-approve" type="checkbox" disabled>I reviewed this exact application, all answers, attachments and consents. I approve one final submission click now.</label>
+<button id="submission-send" disabled>Submit this reviewed application once</button>
+<button id="submission-cancel">Cancel submission approval</button>
+<p>Approval expires in 60 seconds and changes to the page invalidate it. An attempted click is not proof of submission. Check the employer's confirmation yourself; no retries or automatic follow-ups.</p>
+</details>
 <script src="rules.js"></script><script src="popup.js"></script></body></html>

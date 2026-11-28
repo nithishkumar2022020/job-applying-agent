@@ -25,6 +25,8 @@ from typing import Literal
 from engine.continuous import ContinuousEngine, DiscoveryLease
 from engine.alerts import AlertStore
 from engine.events import EventLog, redact
+from engine.agent_assistant import AgentConfig, FieldAgent
+from api.agent_assistant import agent_router
 
 
 @asynccontextmanager
@@ -112,7 +114,12 @@ def worker_running(key):
 @app.middleware("http")
 async def protect_mutations(request: Request, call_next):
     origin = request.headers.get("origin")
-    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and origin not in origins and origin != str(request.base_url).rstrip("/"):
+    extension_origin = AgentConfig.from_environment().extension_origin()
+    agent_access = bool(extension_origin and origin == extension_origin and request.url.path in ('/api/agent/status', '/api/agent/field-matches'))
+    if request.method == 'OPTIONS' and agent_access:
+        return Response(status_code=204, headers={'Access-Control-Allow-Origin': extension_origin,
+                        'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin'})
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and not agent_access and origin not in origins and origin != str(request.base_url).rstrip("/"):
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
     try:
@@ -126,6 +133,9 @@ async def protect_mutations(request: Request, call_next):
         response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'no-referrer'
+    if agent_access:
+        response.headers['Access-Control-Allow-Origin'] = extension_origin
+        response.headers['Vary'] = 'Origin'
     return response
 
 
@@ -468,4 +478,6 @@ async def extension_info():
     return dict(version=manifest['version'], folder=str(base_dir / 'extension'), distribution='unpacked', automatic_updates=False)
 
 
+app.include_router(agent_router(lambda: FieldAgent(discovery, AgentConfig.from_environment(load_config('settings'))),
+                                lambda: EventLog(discovery)))
 app.mount("/", StaticFiles(directory=str(base_dir / "web"), html=True), name="static")
