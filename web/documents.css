@@ -1,0 +1,20 @@
+.document-workspace { margin-bottom: 24px; }
+.document-workspace details { margin-block: 20px; }
+.document-workspace summary { padding-block: 8px; cursor: pointer; }
+.document-workspace select { width: 100%; min-width: 0; }
+.document-workspace .toolbar { flex-wrap: wrap; }
+.document-fact { display: flex; align-items: start; gap: 12px; padding-block: 16px; border-bottom: 1px solid #80808030; }
+.document-fact > input { flex: 0 0 auto; margin-top: 5px; }
+.document-fact > span { min-width: 0; }
+.document-fact-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 6px; }
+.document-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
+.document-workspace .check-line { margin-block: 16px; }
+#documentDraft { overflow-wrap: anywhere; }
+.document-fact-group { min-width: 0; border-left: 2px solid #80808050; padding-left: 12px; }
+.document-fact-source { margin-left: 26px; }
+.document-fact-source label { display: block; margin-block: 12px; }
+.document-fact-source input, .document-fact-source textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+.document-matrix-wrap { overflow-x: auto; }
+.document-matrix { border-collapse: collapse; width: 100%; text-align: left; }
+.document-matrix th, .document-matrix td { padding: 10px; border-bottom: 1px solid #80808050; vertical-align: top; overflow-wrap: anywhere; }
+.document-matrix details { margin-block: 4px; }

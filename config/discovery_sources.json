@@ -1,6 +1,162 @@
 {
   "sources": [
     {
+      "name": "Nagarro · official SmartRecruiters India board",
+      "company": "Nagarro",
+      "employer_id": "nagarro",
+      "category": "mid_size",
+      "kind": "smartrecruiters",
+      "enabled": true,
+      "slug": "Nagarro1",
+      "homepage": "https://www.nagarro.com/en/careers/india",
+      "coverage_scope": "india_board",
+      "max_pages": 3,
+      "detail_limit": 8,
+      "activation_status": "retrieval_verified",
+      "note": "Official India careers page links join.smartrecruiters.com/Nagarro1. Bounded native API probe on 2026-12-01 reported 196 India postings; not a claim of eligible early-career openings. Pagination and detail completeness are assessed on each scan."
+    },
+    {
+      "name": "Neysa · official native careers catalogue",
+      "company": "Neysa",
+      "employer_id": "neysa",
+      "category": "startup",
+      "kind": "employer_catalogue",
+      "enabled": true,
+      "target": "https://neysa.ai/careers/job-openings/",
+      "homepage": "https://neysa.ai/careers/job-openings/",
+      "coverage_scope": "employer_page",
+      "detail_limit": 5,
+      "activation_status": "native_metadata_verified",
+      "note": "Official page supplied 38 native requisition cards on 2026-12-01. Independent parser; exact ID/title detail checks only, no AGPL connector copied. Bounded page coverage cannot retire absent records. Startup size, pay and missing eligibility facts remain unconfirmed."
+    },
+    {
+      "name": "Bolna · official Ashby board",
+      "company": "Bolna",
+      "employer_id": "bolna",
+      "category": "startup",
+      "kind": "ashby",
+      "enabled": true,
+      "activation_status": "retrieval_verified",
+      "slug": "bolna",
+      "homepage": "https://www.bolna.ai/",
+      "coverage_scope": "full_board",
+      "note": "Official homepage links this board; nine native full-time postings retrieved during review. Small-team scale and undisclosed pay are not confirmed to meet mid-sized/better-pay preferences. Role suitability remains independently assessed."
+    },
+    {
+      "name": "Commvault · official embedded India catalogue",
+      "company": "Commvault",
+      "employer_id": "commvault",
+      "category": "product",
+      "kind": "official_embedded_jobs",
+      "enabled": true,
+      "activation_status": "native_metadata_verified",
+      "homepage": "https://www.commvault.com/careers/jobs",
+      "target": "https://www.commvault.com/careers/jobs",
+      "allowed_hosts": [
+        "www.commvault.com"
+      ],
+      "list_variable": "greenhouse_list",
+      "coverage_scope": "embedded_page",
+      "detail_limit": 20,
+      "note": "Employer-published literal JSON catalogue and native application links. India only; metadata retained when role details are unavailable. Page-bounded, never absence-based closure or a full-company vacancy guarantee."
+    },
+    {
+      "name": "Nanonets · official Ashby board",
+      "company": "Nanonets",
+      "employer_id": "nanonets",
+      "category": "startup",
+      "kind": "ashby",
+      "enabled": true,
+      "activation_status": "retrieval_verified",
+      "slug": "nanonets",
+      "homepage": "https://nanonets.com/careers",
+      "coverage_scope": "full_board",
+      "note": "Official careers page links this Ashby board. Public feed retrieval succeeded with zero postings on 30 November 2026; this is not evidence of no jobs elsewhere at the company."
+    },
+    {
+      "name": "Research · wipro",
+      "company": "Wipro",
+      "employer_id": "wipro",
+      "kind": "official_role_pages",
+      "category": "mnc",
+      "enabled": true,
+      "homepage": "https://careers.wipro.com/",
+      "allowed_hosts": [
+        "careers.wipro.com"
+      ],
+      "coverage_scope": "position_watchlist",
+      "listings": [
+        {
+          "url": "https://careers.wipro.com/job/DEVELOPER-L1/216335-en_US/",
+          "title": "DEVELOPER L1"
+        }
+      ],
+      "note": "Official role-body extraction, not a full Wipro board. AI Native Agentic Commerce requirement; experience, full-time type, pay and office arrangement remain unconfirmed."
+    },
+    {
+      "name": "Haptik · official Voice AI position watch",
+      "company": "Haptik",
+      "employer_id": "haptik",
+      "category": "startup",
+      "kind": "official_jsonld",
+      "enabled": true,
+      "homepage": "https://www.haptik.ai/careers",
+      "allowed_hosts": [
+        "haptik.freshteam.com"
+      ],
+      "company_type": "startup",
+      "company_size": "unknown",
+      "coverage_scope": "position_watchlist",
+      "listings": [
+        {
+          "url": "https://haptik.freshteam.com/jobs/HVivFopqkiC1/voice-ai-engineer-hybrid",
+          "title": "Voice AI Engineer (Hybrid)"
+        }
+      ],
+      "note": "Exact role linked from the employer careers page and validated against public JobPosting data. Full-time Mumbai/hybrid; junior eligibility, salary and company scale remain unconfirmed. This watches one requisition, not Haptik's full board."
+    },
+    {
+      "name": "Glean · official Greenhouse board",
+      "company": "Glean",
+      "employer_id": "glean",
+      "category": "startup",
+      "kind": "greenhouse",
+      "slug": "gleanwork",
+      "enabled": true,
+      "homepage": "https://www.glean.com/careers",
+      "company_type": "startup",
+      "company_size": "unknown",
+      "note": "Employer careers page directly embeds the gleanwork public Greenhouse feed. Validated 29 November 2026. A working board is not a verified junior India vacancy; scale, salary and role eligibility remain assessed separately."
+    },
+    {
+      "name": "Sopra Steria · official India sitemap window",
+      "company": "Sopra Steria",
+      "employer_id": "sopra-steria",
+      "category": "mnc",
+      "kind": "openroles",
+      "target": "careersite:https://careers.soprasteria.in/",
+      "enabled": true,
+      "homepage": "https://careers.soprasteria.in/jobs",
+      "company_type": "mnc",
+      "company_size": "unknown",
+      "coverage_scope": "sitemap_window",
+      "detail_limit": 30,
+      "queries": [
+        "python",
+        "software",
+        "graduate",
+        "data",
+        "genai",
+        "machine learning",
+        "llm",
+        "engineer",
+        "developer",
+        "trainee",
+        "test"
+      ],
+      "note": "Official India careers site publishes structured job pages. Reads a bounded sitemap window, rotates past known pages, and never claims complete coverage or retires absent records from this window."
+    },
+    {
       "name": "QAD · official India SmartRecruiters board",
       "company": "QAD",
       "employer_id": "qad",
@@ -12,7 +168,7 @@
       "company_type": "product",
       "company_size": "unknown",
       "max_pages": 20,
-      "note": "Verified employer-hosted ATS includes Mumbai fresher apprenticeship and Pune Python/AI platform roles. Degree, experience and local residency are assessed per listing; not all roles qualify."
+      "note": "Verified employer-hosted ATS includes Pune Python/AI platform roles. Apprenticeships and other excluded employment types are removed from the candidate feed. Degree, experience and local residency are assessed per listing; not all roles qualify."
     },
     {
       "name": "Eurofins · official India SmartRecruiters board",
@@ -2798,6 +2954,54 @@
         "446721778413"
       ],
       "note": "Reads verified public Qualcomm position details; these endpoints are explicitly allowed in the employer robots.txt. Full public search returned HTTP 429, so this reader watches known official positions without bypassing the search rate limit."
+    },
+    {
+      "name": "DXC Technology · workday careers [dxctechnology.wd1/DXCJobs]",
+      "company": "DXC Technology",
+      "category": "mnc",
+      "kind": "openroles",
+      "enabled": false,
+      "activation_status": "retrieval_failed",
+      "homepage": "https://careers.dxc.com/job/24269071/manager-business-process-solutions-lma-insurance-bps-rr-0356046-bengaluru-in/",
+      "employer_id": "dxc-technology",
+      "company_type": "mnc",
+      "company_size": "unknown",
+      "detail_limit": 25,
+      "max_jobs": 100,
+      "queries": [
+        "generative ai",
+        "python",
+        "graduate",
+        "trainee",
+        "software engineer",
+        "data"
+      ],
+      "note": "Public board linked from the employer page. India eligibility and current vacancies are assessed separately.",
+      "target": "workday:dxctechnology.wd1/DXCJobs"
+    },
+    {
+      "name": "SeekOut · greenhouse careers [seekout]",
+      "company": "SeekOut",
+      "category": "startup",
+      "kind": "greenhouse",
+      "enabled": true,
+      "activation_status": "retrieval_verified",
+      "homepage": "https://www.seekout.com/company/careers/role/8156622003/",
+      "employer_id": "seekout",
+      "company_type": "startup",
+      "company_size": "unknown",
+      "detail_limit": 25,
+      "max_jobs": 100,
+      "queries": [
+        "generative ai",
+        "python",
+        "graduate",
+        "trainee",
+        "software engineer",
+        "data"
+      ],
+      "note": "Public board linked from the employer page. India eligibility and current vacancies are assessed separately.",
+      "slug": "seekout"
     }
   ]
 }

@@ -10,12 +10,48 @@ import urllib.robotparser
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from html.parser import HTMLParser
 from pathlib import Path
+from dataclasses import dataclass
 from threading import Event
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, parse_qsl, urlencode, urlunparse
 
 from engine.company_feeds import USER_AGENT
 from engine.employers import export_employers, source_identity
 from engine.events import EventLog
+
+INSPECTION_VERSION = 4
+
+
+@dataclass(frozen=True)
+class NativeBoard:
+    ats: str
+    token: str
+    found: str
+
+    def __str__(self):
+        return self.ats + ':' + self.token
+
+
+def parse_board_url(url):
+    from openroles.discover import parse
+    parsed = urlparse(url)
+    if parsed.scheme != 'https' or parsed.username or parsed.password:
+        return None
+    if parsed.hostname in ('careers.smartrecruiters.com', 'jobs.smartrecruiters.com'):
+        match = re.match(r'^/([A-Za-z0-9][A-Za-z0-9_.-]*)(?:/|$)', parsed.path)
+        if match:
+            return NativeBoard('smartrecruiters', match.group(1), 'named')
+    if parsed.hostname == 'api.smartrecruiters.com':
+        match = re.match(r'^/v1/companies/([A-Za-z0-9][A-Za-z0-9_.-]*)/postings(?:/|$)', parsed.path)
+        if match:
+            return NativeBoard('smartrecruiters', match.group(1), 'named')
+    return parse(url)
+
+
+def research_url(url):
+    parsed = urlparse(url)
+    query = urlencode([(key, value) for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+                       if not key.lower().startswith('utm_') and key.lower() != 'hslang'])
+    return urlunparse(parsed._replace(query=query, fragment=''))
 
 
 class CareerLinks(HTMLParser):
@@ -59,20 +95,19 @@ def public_html(url):
 
 
 def inspect_employer(employer):
-    from openroles.discover import parse
     from openroles.models import Board
     from dataclasses import replace
     from datetime import datetime, timezone
     checked_at = datetime.now(timezone.utc).isoformat()
-    urls = [employer.get('career_url') or employer['homepage']]
-    found, notes, attempts = [], [], []
+    urls = [research_url(employer.get('career_url') or employer['homepage'])]
+    found, notes, attempts, positions = [], [], [], []
     career_url = employer.get('career_url')
     for page_index in range(6):
         if page_index >= len(urls):
             break
         url = urls[page_index]
         try:
-            named = parse(url)
+            named = parse_board_url(url)
             linked = [named] if named and named.found == 'named' and named.ats != 'careersite' else []
             found.extend(linked)
             if linked:
@@ -82,19 +117,29 @@ def inspect_employer(employer):
             attempts.append(dict(url=url, final_url=final_url, status='read', scope='public HTML and linked ATS identifiers'))
             for match in re.finditer(r'(?:https?:)?//[^\s\"\'<>\)\\]+', text.replace('\\/', '/')):
                 link = match.group()
-                board = parse('https:' + link if link.startswith('//') else link)
+                board = parse_board_url('https:' + link if link.startswith('//') else link)
                 if board:
                     found.append(replace(board, found='linked'))
             if re.search(r'"@type"\s*:\s*"JobPosting"', text):
-                found.append(Board('careersite', final_url, 'linked'))
+                from openroles.providers import careersite
+                postings = careersite.postings(text)
+                if len(postings) > 1:
+                    found.append(Board('careersite', final_url, 'linked'))
+                elif len(postings) == 1:
+                    positions.append(dict(url=final_url, title=str(postings[0].get('title') or '')[:200], coverage_scope='position_watchlist'))
+                    if not found:
+                        career_url = final_url
+                        break
             if found:
                 career_url = final_url
                 break
             parser = CareerLinks()
             parser.feed(text)
-            ranked = sorted(parser.links, key=lambda href: (not bool(re.search(r'search|openings|vacanc|positions|/jobs', href, re.I)), bool(re.search(r'life|culture|benefits|policy', href, re.I))))
+            ranked = sorted(parser.links, key=lambda href: (not bool(re.search(r'search|openings|vacanc|positions|/jobs', href, re.I)),
+                            not bool(re.search(r'india|(?:[/=?&_-])in(?:[/&#?_-]|$)', href, re.I)),
+                            bool(re.search(r'life|culture|benefits|policy', href, re.I))))
             for href in ranked:
-                target = urljoin(final_url, href)
+                target = research_url(urljoin(final_url, href))
                 parsed = urlparse(target)
                 origin_host = urlparse(final_url).hostname or ''
                 host = parsed.hostname or ''
@@ -105,11 +150,11 @@ def inspect_employer(employer):
             notes.append(str(error)[:300])
             attempts.append(dict(url=url, status='unavailable', error=str(error)[:300]))
     unique = {str(board): board for board in found}
-    return dict(checked_at=checked_at, career_url=career_url, inspection_version=2,
-                verification_status='linked_board' if unique else 'manual_check_required',
-                verification_note='Official page links a supported public ATS; a job scan is still required.' if unique else '; '.join(notes) or 'No supported public feed was found in this bounded pass. This is not evidence of no jobs.',
+    return dict(checked_at=checked_at, career_url=career_url, inspection_version=INSPECTION_VERSION,
+                verification_status='linked_board' if unique else 'position_page_observed' if positions else 'manual_check_required',
+                verification_note='Official page links a supported public ATS; a job scan is still required.' if unique else 'A single structured position was observed, not a reusable employer feed; eligibility and wider coverage remain manual.' if positions else '; '.join(notes) or 'No supported public feed was found in this bounded pass. This is not evidence of no jobs.',
                 boards=[dict(ats=board.ats, token=board.token, found=board.found) for board in unique.values()], attempted_pages=attempts,
-                access_notes=notes, remaining_manual_gap=not bool(unique))
+                position_pages=positions, access_notes=notes, remaining_manual_gap=not bool(unique))
 
 
 def expand_coverage(base_dir, store, stop=None, limit=100, notify=None, employer_ids=None, activate=True):
@@ -141,6 +186,9 @@ def expand_coverage(base_dir, store, stop=None, limit=100, notify=None, employer
                 return
             employer = next(queue, None)
             if employer:
+                previous_url = verification.get(employer['id'], {}).get('career_url')
+                if not employer.get('career_url') and previous_url:
+                    employer = dict(employer, career_url=previous_url)
                 logs.write('Inspecting official career pages', category='research', source=employer['name'])
                 pending[executor.submit(inspect_employer, employer)] = employer
         submit_next()
@@ -157,7 +205,7 @@ def expand_coverage(base_dir, store, stop=None, limit=100, notify=None, employer
                        'error' if result.get('verification_status') == 'error' else 'warning' if result.get('access_notes') else 'info',
                        'research', employer['name'], details=dict(status=result.get('verification_status'), count=len(result.get('boards', []))))
             for board in result.get('boards', []):
-                kind = board['ats'] if board['ats'] in ('greenhouse', 'lever', 'ashby') else 'openroles'
+                kind = board['ats'] if board['ats'] in ('greenhouse', 'lever', 'ashby', 'smartrecruiters') else 'openroles'
                 target = board['token'] if kind != 'openroles' else f"{board['ats']}:{board['token']}"
                 signature_source = {'kind': kind, 'target' if kind == 'openroles' else 'slug': target}
                 signature = source_identity(signature_source)

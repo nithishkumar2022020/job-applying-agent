@@ -19,11 +19,13 @@ def canonical_url(value):
         path = re.sub(r'/apply$', '', path)
     if parts.hostname == 'jobs.smartrecruiters.com':
         path = re.sub(r'(/\d+)-[^/]*$', r'\1', path)
+    if parts.hostname and parts.hostname.endswith('.freshteam.com'):
+        path = re.sub(r'(/jobs/[^/]+)(?:/.*)?$', r'\1', path)
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, urlencode(query), ''))
 
 
 def job_identity(job):
-    known = {'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'openroles', 'career_pages', 'accenture_pages', 'qualcomm_positions', 'jobspy'}
+    known = {'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'openroles', 'career_pages', 'accenture_pages', 'qualcomm_positions', 'official_jsonld', 'official_role_pages', 'official_embedded_jobs', 'employer_catalogue', 'research', 'jobspy'}
     if job.get('source_kind') not in known and job.get('external_id') and not str(job['external_id']).startswith('http'):
         return ':'.join((job.get('source_kind', 'unknown'), job.get('company', '').lower(), str(job['external_id'])))
     url = canonical_url(job.get('apply_url'))

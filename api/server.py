@@ -6,13 +6,13 @@ from pathlib import Path
 from threading import Event
 
 import yaml
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, Query, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from core.storage import ApplicationStore
 from engine.discovery import DiscoveryStore, scan_sources
-from engine.apply_profile import export_apply_profile, extension_archive
+from engine.apply_profile import export_apply_profile, extension_archive, validate_extra_profile
 from fastapi.responses import JSONResponse, Response
 from engine.employers import employer_directory
 from engine.employer_discovery import expand_coverage
@@ -26,14 +26,25 @@ from engine.continuous import ContinuousEngine, DiscoveryLease
 from engine.alerts import AlertStore
 from engine.events import EventLog, redact
 from engine.agent_assistant import AgentConfig, FieldAgent
+from engine.profile_sync import ProfileSync, extension_origin as valid_extension_origin, client_origin
+from api.profile_sync import profile_sync_router
+from api.field_learning import learning_router
+from engine.field_learning import FieldLearning
 from api.agent_assistant import agent_router
+from api.research import research_router
+from engine.research_runner import ResearchEngine
+from engine.application_documents import ApplicationDocuments
+from api.documents import document_router
+from engine.application_workspace import ApplicationWorkspace
+from api.application_workspace import application_workspace_router
 
 
 @asynccontextmanager
 async def lifespan(application):
     global engine
+    adaptive.stopping = False
     engine = ContinuousEngine(base_dir, discovery, load_profile, start_search, scheduled_research,
-                              lambda: state.is_running or worker_running('scan') or worker_running('coverage_progress'), stop)
+                              lambda: state.is_running or worker_running('scan') or worker_running('coverage_progress') or adaptive.running, stop, adaptive)
     task = asyncio.create_task(engine.run()) if os.environ.get('ROLEATLAS_BACKGROUND') == '1' else None
     try:
         activity = EventLog(discovery)
@@ -47,6 +58,10 @@ async def lifespan(application):
         activity.write('Local API started; persistent activity log available', category='service')
         yield
     finally:
+        adaptive.stopping = True
+        if adaptive.running:
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(asyncio.shield(adaptive.task), 60)
         if task:
             task.cancel()
             with suppress(asyncio.CancelledError):
@@ -93,6 +108,9 @@ def load_profile():
     return load_config("profile")
 
 
+adaptive = ResearchEngine(base_dir, discovery, load_profile)
+
+
 def worker_running(key):
     progress = discovery.meta(key) or {}
     if progress.get('status') != 'running':
@@ -115,10 +133,17 @@ def worker_running(key):
 async def protect_mutations(request: Request, call_next):
     origin = request.headers.get("origin")
     extension_origin = AgentConfig.from_environment().extension_origin()
-    agent_access = bool(extension_origin and origin == extension_origin and request.url.path in ('/api/agent/status', '/api/agent/field-matches'))
+    agent_access = bool(extension_origin and origin == extension_origin and request.url.path in ('/api/agent/status', '/api/agent/field-matches', '/api/documents/approval-check', '/api/workspace/observations'))
+    sync_paths = ('/api/extension-sync/profile', '/api/agent/status', '/api/agent/field-matches', '/api/documents/approval-check', '/api/workspace/observations', '/api/learning/observe', '/api/learning/approve', '/api/learning/profile-value', '/api/learning/questions', '/api/learning/forget')
+    sync_preflight = request.method == 'OPTIONS' and valid_extension_origin(origin) and request.url.path in (*sync_paths, '/api/extension-sync/pair')
+    caller = client_origin(origin, request.headers.get('x-roleatlas-extension'))
+    sync_access = bool(caller) and (request.url.path == '/api/extension-sync/pair' or request.url.path in sync_paths and ProfileSync(discovery).authorised(caller, request.headers.get('authorization')))
+    if sync_access or sync_preflight:
+        extension_origin = caller or origin
+        agent_access = True
     if request.method == 'OPTIONS' and agent_access:
         return Response(status_code=204, headers={'Access-Control-Allow-Origin': extension_origin,
-                        'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin'})
+                        'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-RoleAtlas-Extension', 'Cache-Control': 'no-store', 'Vary': 'Origin'})
     if request.method not in ("GET", "HEAD", "OPTIONS") and origin and not agent_access and origin not in origins and origin != str(request.base_url).rstrip("/"):
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
@@ -352,8 +377,10 @@ async def applications(limit: int = 25):
 
 
 @app.get("/api/profile")
-async def profile():
-    return load_profile()
+async def profile(response: Response):
+    value=load_profile()
+    response.headers['ETag']='"'+hashlib.sha256(json.dumps(value,sort_keys=True,default=str).encode()).hexdigest()+'"'
+    return value
 
 
 @app.get("/api/settings")
@@ -362,9 +389,16 @@ async def settings():
 
 
 @app.post("/api/profile")
-async def update_profile(updated: dict):
+async def update_profile(updated: dict, expected_revision: str | None = Header(default=None, alias='If-Match')):
+    if isinstance(expected_revision,str):
+        current='"'+hashlib.sha256(json.dumps(load_profile(),sort_keys=True,default=str).encode()).hexdigest()+'"'
+        if expected_revision!=current:raise HTTPException(409,'Your profile changed in another window or through learning. Refresh Profile before saving to avoid overwriting those details.')
     if not isinstance(updated.get("career_details"), dict) or not isinstance(updated.get("skills_and_experience"), dict):
         raise HTTPException(422, "Career details and skills are required")
+    try:
+        validate_extra_profile(updated)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
     import math
     career = updated['career_details']
     experience = updated['skills_and_experience']
@@ -374,8 +408,19 @@ async def update_profile(updated: dict):
     for value in [career.get('preferred_work_types', []), career.get('excluded_states', []), career.get('role_keywords', []), career.get('salary_floor_exempt_categories', ['mnc', 'product']), experience.get('skills', [])]:
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
             raise HTTPException(422, 'Work types, excluded states and skills must be lists of strings')
-    (base_dir / "config/profile.yaml").write_text(yaml.safe_dump(updated, sort_keys=False, allow_unicode=True))
-    return dict(status="ok", message="Profile saved; existing jobs re-evaluated on refresh")
+    import tempfile
+    profile_path = base_dir / 'config/profile.yaml'
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=profile_path.parent, prefix='.profile-save-', suffix='.tmp', delete=False) as handle:
+            temporary = Path(handle.name)
+            handle.write(yaml.safe_dump(updated, sort_keys=False, allow_unicode=True))
+        os.replace(temporary, profile_path)
+    finally:
+        if temporary and temporary.exists():
+            temporary.unlink()
+    etag='"'+hashlib.sha256(json.dumps(updated,sort_keys=True,default=str).encode()).hexdigest()+'"'
+    return JSONResponse(dict(status="ok", message="Profile saved; existing jobs re-evaluated on refresh"),headers={'ETag':etag})
 
 
 @app.post("/api/settings")
@@ -480,4 +525,9 @@ async def extension_info():
 
 app.include_router(agent_router(lambda: FieldAgent(discovery, AgentConfig.from_environment(load_config('settings'))),
                                 lambda: EventLog(discovery)))
+app.include_router(research_router(base_dir, discovery, load_profile, lambda: EventLog(discovery), adaptive))
+app.include_router(document_router(ApplicationDocuments(base_dir, discovery, load_profile)))
+app.include_router(application_workspace_router(ApplicationWorkspace(discovery, load_profile)))
+app.include_router(profile_sync_router(lambda: ProfileSync(discovery), load_profile))
+app.include_router(learning_router(lambda: FieldLearning(discovery),lambda: ProfileSync(discovery),load_profile,update_profile))
 app.mount("/", StaticFiles(directory=str(base_dir / "web"), html=True), name="static")

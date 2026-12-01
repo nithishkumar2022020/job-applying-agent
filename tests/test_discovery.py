@@ -24,7 +24,7 @@ def job(**updates):
     values = dict(source=SOURCE['name'], source_kind='fixture', external_id='123',
                   title='Graduate AI Engineer', company='Fixture', location='Noida, India',
                   description='Python and RAG. 0-1 years experience. Electronics or related field.',
-                  apply_url='https://example.invalid/jobs/123', salary_text='INR 600000 per annum', work_mode='hybrid')
+                  apply_url='https://example.invalid/jobs/123', salary_text='INR 600000 per annum', work_mode='hybrid', employment_type='FullTime')
     values.update(updates)
     return Job(**values)
 
@@ -83,18 +83,19 @@ class AssessmentTests(unittest.TestCase):
     def test_computational_science_associate_is_a_relevant_technical_role(self):
         self.assertNotEqual(self.evaluate(title='AI/ML Computational Science Associate')['status'], 'excluded')
 
-    def test_fresher_product_support_and_explicit_work_mode(self):
+    def test_fresher_product_support_excluded_but_work_mode_still_parsed(self):
         result = self.evaluate(title='IT Product Support', work_mode='', description='Python. Fresh graduates are encouraged to apply. This is a hybrid role.')
         self.assertEqual(result['minimum_years'], 0)
         self.assertEqual(result['work_mode'], 'hybrid')
-        self.assertNotEqual(result['status'], 'excluded')
+        self.assertEqual(result['status'], 'excluded')
         self.assertEqual(self.evaluate(work_mode='', description='Python. This is a remote role.')['status'], 'excluded')
 
-    def test_apprenticeship_and_local_residency_require_review(self):
+    def test_apprenticeship_excluded_and_local_residency_retained(self):
         result = self.evaluate(title='Apprentice - Engineer', description='Python. Number of years: Fresher. Only candidates residing in Mumbai are eligible.')
         self.assertEqual(result['minimum_years'], 0)
         self.assertTrue(any('local-residency' in warning for warning in result['warnings']))
-        self.assertTrue(any('Apprenticeship' in warning for warning in result['warnings']))
+        self.assertEqual(result['status'], 'excluded')
+        self.assertTrue(any('apprenticeship' in reason for reason in result['reasons']))
 
     def test_experience_internship_not_added(self):
         result = self.evaluate(description='Python. Requires 1 year experience.')

@@ -1,0 +1,49 @@
+# Job-bound resume and cover-letter PDFs
+
+The requested pair is **resume + cover letter**, both PDF. This supersedes the earlier detailed-CV interpretation. The workflow is local and deterministic: no paid model call, remote resume parser or invented achievement is required.
+
+## Use it
+
+1. Open a listing and choose **Prepare resume + cover-letter PDFs**, or open **Apply assistant** and select a job.
+2. **Import profile facts**. Optionally **Read existing resume PDF** from the fixed `resumes/resume.pdf` location. The original is copied by content hash, never overwritten. Text extraction produces unconfirmed proposals, not silent profile updates.
+3. Review and select accurate facts, grouped by profile, original resume hash and manual source. **Source excerpt and edit fact** opens the read-only original excerpt and an inventory-only correction form. Saving a correction preserves the source/hash/page, resets that fact's confirmation and makes older pairs stale. It does not edit the profile or original PDF. Reimport preserves corrections while the source excerpt is unchanged; a changed profile excerpt replaces its correction with a new unconfirmed proposal. Superseded source facts cannot be edited or confirmed. Reconcile conflicts yourself, then confirm the accuracy checkbox and save the selection. Full-time work and internships remain distinct.
+4. Generate both previews. Review both PDFs, source facts, omissions, mentioned-skill alignment and eligibility warnings. Missing facts stay missing; a matching keyword does not prove expertise. Excluded/closed jobs and insufficient job descriptions cannot be used to bypass discovery requirements.
+5. Approve the exact pair, then download the **resume PDF**, **cover-letter PDF** and **attachment approval receipt JSON**. Saved pairs can be reopened; changing facts/profile/job details makes old approvals stale. Revoke an approval when you no longer want it used.
+6. Reload the unpacked extension after updating its local files to **0.4.0** and refresh the employer tab, or download/install the new ZIP. In the popup, choose one PDF plus its receipt, scan the employer form, select the correct empty native file field and preview it.
+7. Give separate attachment approval. Configure the installed extension ID as `ROLEATLAS_AGENT_EXTENSION_ID` in the backend and permit the optional localhost connection. No Gemini configuration is needed for document checks. The backend validates the job, current facts and exact artifact hash before attachment.
+8. Inspect the employer's rendered/uploaded file and every field yourself. Only then request a fresh final-submission preview and approval using the existing final gate. A click is an attempted submission with unknown confirmation, not proof of acceptance.
+
+Attachment may upload/autosave to the employer before submission; the extension discloses this before approval. It never silently overwrites an occupied upload field. Unsupported/custom/framed forms, login requirements, CAPTCHA and changed application URLs require manual handoff. No blocker bypass or automatic retry is implemented. Revoking local approval cannot recall bytes already downloaded or uploaded to an employer.
+
+## What tailoring does
+
+- Ranks confirmed facts against actual role sections, not company introductions.
+- Keeps selected resume statements verbatim and displays full omitted facts and reasons, not only IDs. Cover-letter selections and omissions are separate from the resume's. Section count limits omit whole facts, never fragments. It never combines internship duration with full-time tenure or manufactures skills, titles, results or metrics.
+- Builds a factual cover letter addressed to the hiring team, naming the selected role/company. At most two relevant background facts become paragraphs rather than a heading/label dump. A narrow past-tense verb allowlist adds a first-person subject ("Built" becomes "I built"); other supplied text is retained, with neutral education/duration framing for profile facts. There is no company flattery, invented recruiter knowledge, skill inflation or invented impact. Manual prose can still be fragmentary; correct the inventory rather than inferring missing facts.
+- Uses single-column A4 PDFs with embedded regular/semibold Public Sans, readable text and conventional headings. Resume maximum two pages; cover letter maximum one. Unsupported glyphs or overflow fail instead of cropping, tiny text or silent truncation; add shorter accurate facts if necessary.
+- Shows a bounded required/preferred/mentioned skill matrix with role excerpts and confirmed fact links. Only explicit requirement cues produce required/preferred labels; ordinary responsibilities remain mentioned. Limited/basic/learning evidence is partial; negated clauses and generic notes are not positive skill evidence. This deterministic keyword heuristic is not a complete requirements parser, expertise rating or eligibility assessment. Mixed clauses and ambiguous terminology need human review.
+- Warns about pending facts, section-limit omissions and incomplete duration-only/no-work history. Detailed entries still require human checks for employer/title/dates and employment type. Extraction preserves full bounded source pages and section continuity across pages; unclassified text stays a note. Extraction budget warnings disclose unproposed source text.
+
+This is a facts-first working implementation, not an unrestricted LLM rewriting agent. Job-specific rewriting beyond the supplied facts and optional DOCX output remain later work. The user confirmation is candidate attestation, not independent employment verification.
+
+## Storage, approval and interfaces
+
+UI integration: dispatch `new CustomEvent('roleatlas-prepare-documents', {detail: {jobId}})` on `window` or `document` to open the assistant document workspace and select the saved job. Bubbling document events are supported; each event object is handled once even if it reaches both listeners or is redispatched. Missing/non-string/blank IDs are ignored. The existing `[data-prepare-documents]` click hook remains available and shares the same workspace-opening function. This hook only opens/selects; it does not generate, confirm, approve or upload documents.
+
+Private inventory revisions and draft records use the existing ignored SQLite database. Originals and PDFs are content-addressed under ignored `data/documents/`, outside the static site. Directory mode is 0700 and new artifacts are 0600. No resume, receipt or PDF bytes are added to the public jobs snapshot or extension ZIP. The extension keeps selected PDF bytes in memory, not extension storage. No files are emailed.
+
+Local routes under `/api/documents` support inventory read/seed/original import/fact addition/confirmation; draft create/read/history; pair approval/revocation; PDF previews and approved downloads; receipt export; and metadata-only `/approval-check`. Revisions reject stale edits. No route accepts arbitrary filesystem paths. Preview PDFs are deliberately viewable before approval and can be saved manually by the browser; approval gates automated use, not the browser's Save command.
+
+Additive editing API: `POST /api/documents/inventory/facts/{fact_id}/edit` accepts exactly `{revision, kind, label, text}` and returns the updated inventory. `revision` must be the exact current nonnegative integer (not a boolean). Unknown/superseded facts, stale saves and identity-category changes fail; the request cannot replace `source`. `ApplicationDocuments.edit_fact(revision, fact_id, kind, label, value)` implements this mutation. `skill_alignment(sections, facts, vocabulary)` returns bounded evidence rows with `requirement` and `mentions`; `letter_statement(fact)` performs the narrow grammatical framing. Drafts add `omitted_facts`, `letter_fact_ids` and `letter_omitted_fact_ids`; existing draft keys and UI control IDs remain available. Older saved pairs without the additive fields still open.
+
+The attachment receipt remains **exactly** `{schema_version, approval_id, job_url, files: {resume: {filename, sha256, bytes}, cover_letter: {filename, sha256, bytes}}}`. `/approval-check` success keys remain `{valid, approval_id, variant, job_url, sha256, filename}` and rejection keys `{valid, message}`. No extension file changes are needed for these improvements.
+
+Approval binds the inventory revision, relevant profile hash, canonical job snapshot and exact PDF hashes. File tampering, changed roles/facts, revoked approvals and cross-job attachment checks fail closed. Final submission remains a separate short-lived approval and is invalidated by attachment activity.
+
+Installed-extension CORS access is extended narrowly to `/api/documents/approval-check`; it does not permit the extension to browse the private inventory or download arbitrary artifacts. The local API must not be exposed publicly without authentication.
+
+## Verification
+
+Tests use synthetic candidates/jobs and cover unconfirmed claims, source immutability, readable PDF text/order, page/glyph/overflow limits, unsupported variants, stale revisions/profile/job data, exact hash/filename/job matching, revocation, private file permissions, public-snapshot privacy, strict API schemas and the whole dashboard review/download flow. Native synthetic attachment checks include URL/field/file changes, expiry, occupied controls, backend denial and final-approval cancellation. Existing discovery, autofill and submission regressions must remain green. No real application is submitted during validation.
+
+PDF generation dependencies are `reportlab`, `pypdf` and `fonttools`; the existing open-licensed font is reused. The original candidate resume is not auto-confirmed or generated into a live application by development tests. Changes remain local on `gemini`; no push, merge or deployment is implied.

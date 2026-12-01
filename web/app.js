@@ -2,6 +2,9 @@
 const $ = id => document.getElementById(id);
 const local = ["localhost","127.0.0.1"].includes(location.hostname);
 const backend = local ? location.origin : localStorage.getItem("wrangler_discovery_backend") || "";
+let previousJobsVisit=null;
+try {previousJobsVisit=localStorage.getItem('roleatlas_jobs_last_visit');localStorage.setItem('roleatlas_jobs_last_visit',new Date().toISOString());} catch {}
+function discoveredSinceVisit(job){return Boolean(previousJobsVisit&&job.first_seen_at&&Number.isFinite(Date.parse(previousJobsVisit))&&Date.parse(job.first_seen_at)>Date.parse(previousJobsVisit));}
 const labels = {product:"Product companies",mnc:"MNCs & established firms",fintech:"Fintech",private_equity:"Private markets",mid_size:"Mid-sized companies",public_sector:"Public sector & research",small:"Small companies",startup:"Startups & scale-ups",unknown:"Unclassified"};
 const modeLabels = {onsite:"On-site",hybrid:"Hybrid",unknown:"Unconfirmed · review only",remote:"Remote"};
 const coverageLabels = {live_feed:"Checked employer feed",partial:"Partial coverage",source_error:"Source needs attention",ready:"Ready to scan",manual:"Manual coverage needed",research:"Research queue"};
@@ -29,6 +32,7 @@ async function api(path, options={}) {
   try {
     const response = await fetch(backend.replace(/\/$/,"")+path,{cache:"no-store",...options,signal:controller.signal});
     if (!response.ok) {let result;try {result=await response.json();} catch {} throw new Error(typeof result?.detail === "string" ? result.detail : result?.detail?.message || "Request failed (HTTP " + response.status + ")");}
+    if(path==='/api/profile'&&response.headers.get('ETag'))state.profileRevision=response.headers.get('ETag');
     return await response.json();
   } finally {clearTimeout(timer);}
 }
@@ -110,11 +114,11 @@ function jobCard(job) {
   const salary=typeof job.annual_salary_inr==='number'?'Published lower bound: ₹'+job.annual_salary_inr.toLocaleString('en-IN')+' / year':job.salary_text&&!job.salary_text.startsWith("{")?job.salary_text:"Pay unverified / not disclosed";
   const review=job.status==="shortlisted"?"Evidence checks passed":job.status==="excluded"?"Outside current preferences":"Needs a closer look";
   const notes=[...(job.reasons||[]),...(job.warnings||[])];
-  const important=notes.find(note=>/Stretch:/.test(note))||notes.find(note=>/arrangement/.test(note))||notes[0]||"Verify the employer's latest listing before applying.";
+  const important=notes.find(note=>/Mixed locations/.test(note))||notes.find(note=>/Stretch:/.test(note))||notes.find(note=>/arrangement/.test(note))||notes[0]||"Verify the employer's latest listing before applying.";
   const experience=job.minimum_years===null||job.minimum_years===undefined?"Experience unconfirmed":job.minimum_years===0?"Entry-level requirement":job.minimum_years+"+ years stated";
   return '<article class="job '+(state.previewId===job.id?'is-selected':'')+'" data-job="'+esc(job.id)+'"><div class="job-head">'+companyMark(job.company)+'<div class="company-meta"><div class="company-name">'+esc(job.company)+'</div><div class="company-type">'+esc(labels[job.category]||job.category)+'</div></div><button class="save-job '+(saved?"saved":"")+'" data-save="'+esc(job.id)+'" aria-label="'+(saved?"Unsave":"Save")+' '+esc(job.title)+'" aria-pressed="'+saved+'">'+icon("bookmark")+'</button></div>'+
     '<button class="job-title" data-details="'+esc(job.id)+'">'+esc(job.title)+'</button><div class="job-meta"><span>'+icon("location")+esc(job.location)+'</span><span>'+icon("building")+esc(modeLabels[job.work_mode]||"Work mode unconfirmed")+'</span><span>'+icon("clock")+esc(experience)+'</span></div>'+
-    '<div class="job-meta"><span>'+esc(salary)+'</span></div><p class="match-track">'+esc(job.inclusion_reason||'Review employer requirements')+'</p><div class="skill-pills">'+(job.matched_skills||[]).slice(0,5).map(skill=>"<span>"+esc(skill)+"</span>").join("")+(!(job.matched_skills||[]).length?"<span>Graduate technical route</span>":"")+'</div>'+
+    '<div class="job-meta"><span>'+esc(salary)+'</span></div>'+(discoveredSinceVisit(job)?'<span class="badge">Discovered since your last visit</span>':'')+'<p class="match-track">'+esc(job.inclusion_reason||'Review employer requirements')+'</p><div class="skill-pills">'+(job.matched_skills||[]).slice(0,5).map(skill=>"<span>"+esc(skill)+"</span>").join("")+(!(job.matched_skills||[]).length?"<span>Graduate technical route</span>":"")+'</div>'+
     (job.active===false?'<p class="record-warning">Closed / archived: '+esc(job.closure_reason||'No longer in the active feed')+'</p>':job.freshness?.status&&job.freshness.status!=='verified'?'<p class="record-warning">'+(job.details_status==='deferred'?'Listing metadata only · description still needed':'Cached or unverified details · needs a recheck')+'</p>':'')+
     '<div class="job-evidence">'+icon("help")+'<p><b>'+review+'.</b> '+esc(important)+(notes.length>1?' <span>+'+(notes.length-1)+' checks in details.</span>':'')+'</p><span class="badge '+(job.status==="shortlisted"?"mint":job.status==="excluded"?"red":"amber")+'">'+(job.status==="shortlisted"?"Verified":"Review")+'</span></div>'+
     '<div class="job-footer"><span>'+esc(checkedDate(job.freshness?.last_verified_at||job.last_checked))+' · Employer source</span><button class="text-button" data-preview="'+esc(job.id)+'">Quick view</button>'+(safeUrl(job.apply_url)?'<a class="apply" href="'+esc(safeUrl(job.apply_url))+'" target="_blank" rel="noopener noreferrer">'+(job.active===false?'View original listing':'Apply on company site')+'</a>':'')+'</div></article>';
@@ -125,7 +129,7 @@ function renderJobs() {
   const jobs=filteredJobs();
   if(!jobs.some(job=>job.id===state.previewId))state.previewId=jobs[0]?.id||null;
   $("resultHeading").textContent=state.companyScope?state.companyScope+" opportunities":"Opportunities for you";
-  $("resultsMeta").textContent=jobs.length+" "+(jobs.length===1?"opportunity":"opportunities")+" with your applied filters";
+  $("resultsMeta").textContent=jobs.length+" "+(jobs.length===1?"opportunity":"opportunities")+" with your applied filters"+(previousJobsVisit?' · '+jobs.filter(discoveredSinceVisit).length+' discovered since your last visit':'');
   $("filterStatus").textContent=jobs.length+" results · filters applied";
   const chips=[state.filters?.experience!=="all"?"Up to "+state.filters?.experience+" year required":null,"India",state.filters?.region==="north"?"North India preferred":null,state.filters?.modes.includes("remote")?null:"No remote",state.filters?.query?'"'+state.filters.query+'"':null,state.companyScope].filter(Boolean);
   $("appliedChips").innerHTML=chips.map(chip=>'<span class="applied-chip">'+esc(chip)+'</span>').join("");
@@ -175,7 +179,7 @@ async function showJob(id,trigger=document.activeElement) {
   dialogJobId=id;
   const link=safeUrl(job.apply_url),saved=state.saved.has(id);
   const notes=[...(job.reasons||[]),...(job.warnings||[])];
-  const extensionHost=link&&["job-boards.greenhouse.io","boards.greenhouse.io","jobs.lever.co","jobs.ashbyhq.com"].includes(new URL(link).hostname);
+  const extensionHost=link&&new URL(link).protocol==='https:'&&!["job-boards.greenhouse.io","boards.greenhouse.io","jobs.lever.co","jobs.ashbyhq.com"].some(host=>new URL(link).hostname.startsWith(host+'.'));
   $("dialogBody").innerHTML='<div class="dialog-company">'+companyMark(job.company)+'<div><h3>'+esc(job.company)+'</h3><p>'+esc(labels[job.category]||job.category)+'</p></div></div><h2 id="dialogTitle" class="dialog-title">'+esc(job.title)+'</h2>'+
     '<dl class="dialog-details"><div><dt>Location</dt><dd>'+esc(job.location)+'</dd></div><div><dt>Work arrangement</dt><dd>'+esc(modeLabels[job.work_mode]||"Unconfirmed")+'</dd></div><div><dt>Published compensation</dt><dd>'+esc(job.salary_text&&!job.salary_text.startsWith("{")?job.salary_text:"Unpublished / not verified")+'</dd></div><div><dt>Stated minimum experience</dt><dd>'+esc(job.minimum_years===null||job.minimum_years===undefined?"Not confirmed":job.minimum_years+" years")+'</dd></div></dl>'+
     '<div class="dialog-section"><h3>How this relates to your profile</h3><div class="skill-pills">'+(job.matched_skills||[]).map(skill=>"<span>"+esc(skill)+"</span>").join("")+'</div><ul>'+notes.map(note=>"<li>"+esc(note)+"</li>").join("")+'</ul><p class="field-hint">This is evidence-based keyword screening, not an eligibility guarantee. Six months full-time experience is assessed separately from internship experience.</p></div>'+
@@ -184,6 +188,7 @@ async function showJob(id,trigger=document.activeElement) {
     (job.coverage_warning?'<div class="dialog-section"><h3>Source coverage limitation</h3><p>'+esc(job.coverage_warning)+'</p></div>':'')+
     '<div class="dialog-section"><h3>Verification history</h3><p>Published: '+esc(factDate(job.posted_at))+' · First discovered: '+esc(factDate(job.first_seen_at))+'</p><p>Listing last seen: '+esc(factDate(job.last_seen_at))+' · Details last checked: '+esc(factDate(job.freshness?.last_verified_at))+'</p><p class="field-hint">Unknown dates are not treated as new. Experience/office checks do not verify salary or every eligibility condition.</p></div>'+
     '<div class="dialog-section"><details class="evidence-details"><summary>Source-backed evidence ('+(job.evidence||[]).length+')</summary>'+(job.evidence||[]).map(item=>'<div class="evidence-item"><b>'+esc(item.field.replace(/_/g,' '))+(item.value!==null?' · '+esc(item.value):'')+'</b><blockquote>'+esc(item.excerpt)+'</blockquote><a href="'+esc(safeUrl(item.source_url))+'" target="_blank" rel="noopener noreferrer">Employer source</a><span> · '+esc(item.origin)+'</span></div>').join('')+'</details></div>'+
+    (state.live&&job.active&&job.status!=='excluded'?'<div class="dialog-section"><div class="toolbar"><button class="secondary" data-prepare-documents="'+esc(job.id)+'">Prepare resume + cover-letter PDFs</button><button data-open-application="'+esc(job.id)+'">Open application workspace</button></div><p class="field-hint">Review facts and both PDFs before separately approving attachment and submission. Track attempts separately from confirmed outcomes.</p></div>':'')+
     '<div class="dialog-section"><h3>Full employer description</h3><div class="description">'+descriptionMarkup(job)+'</div></div>'+
     ((job.origins||[]).length>1?'<div class="dialog-section"><h3>Combined source records</h3>'+job.origins.map(origin=>'<p>'+esc(origin.source)+' · '+esc(origin.active?'Active record':'Archived record')+'</p>').join('')+'</div>':'')+
     '<div class="dialog-section"><h3>Source & next step</h3><p class="field-hint">'+esc(job.source)+' · '+esc(formatDate(job.last_checked))+'</p><p class="field-hint">'+(extensionHost?"This host is eligible for supervised extension preview. Open the actual application form, review proposed fields and approve before filling.":"This host is manual-only in the current extension. Use the official application page.")+' Opening or draft-filling a page never marks it submitted.</p></div><div class="dialog-actions">'+(link?'<a class="apply" href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">Open employer listing</a>':'<span>Application link unavailable</span>')+'<button class="secondary" data-save="'+esc(id)+'" aria-pressed="'+saved+'">'+icon("bookmark")+(saved?"Saved":"Save job")+'</button></div>';
@@ -240,7 +245,7 @@ function renderSources() {
     const url=safeUrl(source.homepage||check.homepage);
     const status=check.status==="ok"?"Checked":check.status==="partial"?"Partial coverage":check.status==="error"?"Needs attention":source.enabled?"Ready to scan":"Manual / optional";
     const coverage=check.coverage;
-    const completeness=coverage?'<p>'+esc(coverage.scope||"Declared scope unavailable")+' · Listings '+(coverage.listings_complete?"complete":"partial")+' · Details '+(coverage.details_complete?"complete":"partial")+' · '+Number(coverage.deferred||0)+' deferred details</p>':"";
+    const completeness=coverage?'<p>'+esc(coverage.scope||"Declared scope unavailable")+' · Listings '+(coverage.listings_complete?"complete":"partial")+' · Details '+(coverage.details_complete?"complete":"partial")+' · '+Number(coverage.fetched_details||0)+' details fetched · '+Number(coverage.reused_details||0)+' cached descriptions retained · '+Number(coverage.deferred||0)+' detail checks deferred</p>':"";
     return '<div class="source"><div class="source-head"><h3>'+esc(name)+'</h3><span class="badge '+(check.status==="ok"?"mint":["error","partial"].includes(check.status)?"amber":"")+'">'+status+'</span></div><p>'+esc(labels[source.category||check.category]||"Other")+(check.fetched!==undefined?" · "+check.fetched+" listings fetched":"")+(check.checked_at?" · "+esc(formatDate(check.checked_at)):"")+'</p>'+completeness+'<p class="'+(check.error?"source-warning":"")+'">'+esc(check.error||source.note||"No source notes recorded")+'</p>'+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">View source</a>':'')+'</div>';
   }).join("")||'<p class="field-hint">No source checks in this view.</p>';
 }
@@ -248,11 +253,12 @@ function renderProfile(profile) {
   state.profile=profile;$("profileEditor").value=JSON.stringify(profile,null,2);
   const personal=profile.personal||{},career=profile.career_details||{},experience=profile.skills_and_experience||{},education=profile.education||{};
   const values={profFirst:personal.first_name,profLast:personal.last_name,profFull:personal.full_name,profEmail:personal.email,profPhone:personal.phone,profLinkedin:profile.socials?.linkedin,profGithub:profile.socials?.github,profMonths:experience.full_time_months??(experience.total_years_experience===undefined?"":experience.total_years_experience*12),profNotice:career.current_notice_period_days,profYear:education.graduation_year,profSalary:career.minimum_ctc_inr,profDegree:education.field_of_study,profSkills:(experience.skills||[]).join(", ")};
+  Object.assign(values,{profMiddle:personal.middle_name,profPhoneCode:personal.phone_country_code,profLanguages:(personal.languages||[]).join(', '),profAddress1:personal.address_line1,profAddress2:personal.address_line2,profCity:personal.city,profState:personal.state,profCountry:personal.country,profPostal:personal.postal_code,profPortfolio:profile.socials?.portfolio,profInstitution:education.institution,profQualification:education.degree,profGpa:education.gpa,profGpaScale:education.gpa_scale,profAvailable:career.available_start_date,profEmploymentStatus:profile.employment?.status,profEmployer:profile.employment?.current_employer,profJobTitle:profile.employment?.current_job_title});
   for(const [id,value]of Object.entries(values))$(id).value=value??"";
   $("candidateName").textContent=personal.full_name||"Candidate workspace";$("candidateAvatar").textContent=initials(personal.full_name||"NK");
   renderSearchPreferences({maximum_required_years:career.maximum_required_years,minimum_ctc_inr:career.minimum_ctc_inr,salary_floor_exempt_categories:career.salary_floor_exempt_categories});
   $("profileSummary").innerHTML=[["Full-time experience",(experience.full_time_months??6)+" months"],["Internship","Tracked separately"],["Notice period",career.current_notice_period_days===0?"Immediate":(career.current_notice_period_days??"Unknown")+" days"],["Minimum target",career.minimum_ctc_inr?"₹"+Number(career.minimum_ctc_inr).toLocaleString("en-IN")+" / year":"Unknown"],["Work arrangement",(career.preferred_work_types||[]).join(" · ")],["Excluded states",(career.excluded_states||[]).join(", ")]].map(([label,value])=>'<div><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join("");
-  $("profileForm").querySelectorAll("input,textarea").forEach(input=>input.disabled=false);
+  $("profileForm").querySelectorAll("input,textarea,select").forEach(input=>input.disabled=false);
   for(const id of ["saveProfile","saveAdvanced","profileEditor","exportApplyProfile"])$(id).disabled=false;
   $("profileConnectionHelp").hidden=true;
 }
@@ -353,6 +359,7 @@ document.addEventListener("click",event=>{
   if(nav){showTab(nav.dataset.tab||nav.dataset.openTab);return;}
   const save=event.target.closest("[data-save]");if(save){toggleSaved(save.dataset.save);return;}
   const details=event.target.closest("[data-details]");if(details){showJob(details.dataset.details);return;}
+  const application=event.target.closest('[data-open-application]');if(application){window.dispatchEvent(new CustomEvent('roleatlas-open-application',{detail:{jobId:application.dataset.openApplication}}));return;}
   const preview=event.target.closest('[data-preview]');if(preview){showJob(preview.dataset.preview);return;}
   const company=event.target.closest("[data-company]");
   if(company){state.companyScope=company.dataset.company;$("query").value="";applyFilters();showTab("jobs");return;}
@@ -406,19 +413,21 @@ $("expandCoverage").onclick=async()=>{
 $("stop").onclick=async()=>{try{const result=await api("/api/stop",{method:"POST"});toast(result.message+"; current public requests will finish safely.");await poll();}catch(error){toast(error.message);}};
 function numeric(id) {if($(id).value.trim()==="")throw new Error("Please enter a value for "+$(id).closest("label").childNodes[0].textContent.trim());const value=Number($(id).value);if(!Number.isFinite(value)||value<0)throw new Error("Numeric profile values must be finite and non-negative.");return value;}
 async function saveProfile(profile) {
-  await api("/api/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(profile)});
-  renderProfile(profile);$("profileStatus").textContent="Profile saved. Existing listings are re-assessed; run discovery to refresh employer data.";toast("Profile updated.");await refreshJobs();
+  await api("/api/profile",{method:"POST",headers:{"Content-Type":"application/json",...(state.profileRevision?{'If-Match':state.profileRevision}:{})},body:JSON.stringify(profile)});
+  renderProfile(profile);$("profileStatus").textContent="Profile saved. Paired extensions load these details automatically—no export needed. Existing listings are re-assessed; run discovery to refresh employer data.";toast("Profile updated.");await refreshJobs();
 }
 $("profileForm").onsubmit=async event=>{
   event.preventDefault();if(!state.profile)return;
   try{
     const profile=structuredClone(state.profile);
-    profile.personal={...profile.personal,first_name:$("profFirst").value.trim(),last_name:$("profLast").value.trim(),full_name:$("profFull").value.trim(),email:$("profEmail").value.trim(),phone:$("profPhone").value.trim()};
-    profile.socials={...profile.socials,linkedin:$("profLinkedin").value.trim(),github:$("profGithub").value.trim()};
+    profile.personal={...profile.personal,first_name:$("profFirst").value.trim(),middle_name:$("profMiddle").value.trim(),last_name:$("profLast").value.trim(),full_name:$("profFull").value.trim(),email:$("profEmail").value.trim(),phone:$("profPhone").value.trim(),phone_country_code:$("profPhoneCode").value.trim(),languages:$("profLanguages").value.split(',').map(item=>item.trim()).filter(Boolean),address_line1:$("profAddress1").value.trim(),address_line2:$("profAddress2").value.trim(),city:$("profCity").value.trim(),state:$("profState").value.trim(),country:$("profCountry").value.trim(),postal_code:$("profPostal").value.trim()};
+    profile.socials={...profile.socials,linkedin:$("profLinkedin").value.trim(),github:$("profGithub").value.trim(),portfolio:$("profPortfolio").value.trim()};
     const months=numeric("profMonths");
     profile.skills_and_experience={...profile.skills_and_experience,full_time_months:months,total_years_experience:months/12,skills:$("profSkills").value.split(",").map(item=>item.trim()).filter(Boolean)};
-    profile.career_details={...profile.career_details,current_notice_period_days:numeric("profNotice"),minimum_ctc_inr:numeric("profSalary")};
-    profile.education={...profile.education,graduation_year:numeric("profYear"),field_of_study:$("profDegree").value.trim()};
+    profile.career_details={...profile.career_details,current_notice_period_days:numeric("profNotice"),minimum_ctc_inr:numeric("profSalary"),available_start_date:$("profAvailable").value};
+    const optionalNumber=id=>$(id).value.trim()===''?null:numeric(id);
+    profile.education={...profile.education,graduation_year:numeric("profYear"),field_of_study:$("profDegree").value.trim(),degree:$("profQualification").value.trim(),institution:$("profInstitution").value.trim(),gpa:optionalNumber('profGpa'),gpa_scale:optionalNumber('profGpaScale')};
+    profile.employment={...profile.employment,status:$("profEmploymentStatus").value,current_employer:$("profEmployer").value.trim(),current_job_title:$("profJobTitle").value.trim()};
     await saveProfile(profile);
   }catch(error){$("profileStatus").textContent=error.message;toast(error.message);}
 };

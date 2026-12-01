@@ -29,6 +29,8 @@ class ApplyProfileTests(unittest.TestCase):
         archive = extension_archive(Path(__file__).resolve().parent.parent)
         with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
             self.assertEqual(set(zipped.namelist()), {'review-and-fill/' + filename for filename in EXTENSION_FILES})
+            self.assertIn(b'CareerAgent contributors', zipped.read('review-and-fill/CAREER_AGENT_LICENSE.txt'))
+            self.assertIn(b'1d5f668', zipped.read('review-and-fill/THIRD_PARTY_NOTICES.txt'))
             manifest = json.loads(zipped.read('review-and-fill/manifest.json'))
             for size, filename in manifest['icons'].items():
                 content = zipped.read('review-and-fill/' + filename)
@@ -37,7 +39,8 @@ class ApplyProfileTests(unittest.TestCase):
         self.assertEqual(set(manifest['permissions']), {'activeTab', 'scripting', 'storage'})
         self.assertNotIn('host_permissions', manifest)
         self.assertNotIn('content_scripts', manifest)
-        self.assertNotIn('background', manifest)
+        self.assertEqual(manifest['background'], {'service_worker':'background.js'})
+        self.assertIn('https://*/*', manifest['optional_host_permissions'])
 
     def test_download_endpoints_are_private_and_do_not_enable_submission(self):
         from fastapi.testclient import TestClient

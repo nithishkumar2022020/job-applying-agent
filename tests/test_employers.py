@@ -8,7 +8,7 @@ from unittest.mock import patch
 from engine.company_feeds import Job
 from engine.discovery import DiscoveryStore
 from engine.employers import company_key, employer_directory, export_employers, source_identity
-from engine.employer_discovery import CareerLinks, expand_coverage
+from engine.employer_discovery import CareerLinks, expand_coverage, inspect_employer, parse_board_url, research_url
 
 
 class EmployerTests(unittest.TestCase):
@@ -55,6 +55,33 @@ class EmployerTests(unittest.TestCase):
         sources = json.loads((self.base / 'config/discovery_sources.json').read_text())['sources']
         self.assertEqual(len(sources), 1)
         self.assertEqual(sources[0]['target'], 'workday:fixture.wd1/Careers')
+
+    def test_official_smartrecruiters_link_uses_native_connector(self):
+        html = '<a href="https://careers.smartrecruiters.com/Fixture1">Open jobs</a>'
+        with patch('engine.employer_discovery.public_html', return_value=(html, 'https://fixture.invalid/careers')):
+            found = inspect_employer(self.employer)
+        self.assertEqual(found['boards'], [{'ats': 'smartrecruiters', 'token': 'Fixture1', 'found': 'linked'}])
+        with patch('engine.employer_discovery.inspect_employer', return_value=found):
+            expand_coverage(self.base, self.store, limit=1, activate=False)
+        source = json.loads((self.base / 'config/discovery_sources.json').read_text())['sources'][0]
+        self.assertEqual(source['kind'], 'smartrecruiters')
+        self.assertEqual(source['slug'], 'Fixture1')
+        self.assertFalse(source['enabled'])
+
+    def test_native_ats_parser_rejects_insecure_and_lookalike_urls(self):
+        self.assertEqual(parse_board_url('https://api.smartrecruiters.com/v1/companies/Fixture1/postings').token, 'Fixture1')
+        for url in ['http://careers.smartrecruiters.com/Fixture1', 'https://careers.smartrecruiters.com.evil.invalid/Fixture1', 'https://user:pass@careers.smartrecruiters.com/Fixture1']:
+            self.assertIsNone(parse_board_url(url))
+
+    def test_research_reuses_previously_verified_career_route(self):
+        self.store.meta('employer_verification', {'fixture': {'career_url': 'https://fixture.invalid/india/jobs'}})
+        with patch('engine.employer_discovery.inspect_employer', return_value={'boards': [], 'verification_status': 'manual_check_required'}) as inspect:
+            expand_coverage(self.base, self.store, employer_ids=['fixture'])
+        self.assertEqual(inspect.call_args.args[0]['career_url'], 'https://fixture.invalid/india/jobs')
+
+    def test_research_url_removes_repeat_tracking_but_preserves_board_and_filters(self):
+        url = research_url('https://fixture.invalid/careers/jobs?for=board&country=IN&hsLang=en&utm_source=nav#openings')
+        self.assertEqual(url, 'https://fixture.invalid/careers/jobs?for=board&country=IN')
 
     def test_multi_board_names_are_unique_and_url_aliases_share_identity(self):
         result = {'verification_status': 'linked_board', 'boards': [

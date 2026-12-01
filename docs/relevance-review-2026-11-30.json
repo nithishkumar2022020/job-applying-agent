@@ -1,0 +1,28 @@
+{
+  "reviewed_on": "2026-11-30",
+  "method": "Manual review of cached role content, title, location and warnings for the first twenty active review records ordered by canonical saved-job ID in the pre-release local snapshot. No fresh employer fetch was performed for this audit.",
+  "result": {"sample_size": 20, "technical_or_profile_adjacent": 19, "borderline": 1, "unlabelled_observed_hard_requirement_violations": 0},
+  "limitations": "Technical relevance is not proof of vacancy availability, fresher eligibility, degree fit, office choice or full-time employment. Missing facts remain warnings. No opportunity quota or seven-day operational pass is claimed.",
+  "records": [
+    {"id":"0078c66ad0f97f6a4ce9ef61","company":"Bosch","title":"HiL Test Engineer","review":"ECE/software-validation alternative; ECU scripting and HIL integration. One-year requirement is explicitly a stretch; office mode unconfirmed."},
+    {"id":"02d4784281b9ad0e7a5c7cbe","company":"Broadridge","title":"Python full stack + AWS (ETL)","review":"Python application/data engineering. Experience, employment type and office mode unconfirmed."},
+    {"id":"02ebf8cd69cda748e5c01003","company":"Mindtickle","title":"Security and Automation Engineer","review":"Builds automation, integrations and internal tooling, not helpdesk. Explicit one-year stretch."},
+    {"id":"06f5247e0633c5f0bcb42cec","company":"Bosch","title":"C# & C++ developer","review":"Software and Python scripting alternative; qualitative strong-experience language means this is not confirmed fresher-eligible."},
+    {"id":"0b0182fcc7c23ec86abab209","company":"Haptik","title":"Voice AI Engineer (Hybrid)","review":"Voice/AI backend development. Numeric experience, pay and employer scale remain unconfirmed."},
+    {"id":"0c75533299d481f2bb0e149a","company":"Qualcomm","title":"Associate Engineer - WLAN Firmware","review":"ECE/firmware software alternative. Employment type and experience eligibility remain unconfirmed."},
+    {"id":"0cdf981d3b62275b84a66df7","company":"Bosch","title":"Data Engineering & Agentic AI","review":"Data pipeline and agentic-AI work. Office mode and experience unconfirmed."},
+    {"id":"0d1956737149f2a7e7d78c3b","company":"Accenture","title":"AI/ML Computational Science Associate","review":"Python development with stated 0-1 years and BE/BTech. Office mode and employment type unconfirmed."},
+    {"id":"19d0058c0b3e32fc026ad326","company":"Eurofins","title":"IT Test Automation Engineer","review":"IT/software test automation, distinct from the company's unrelated laboratory roles. Office mode unconfirmed."},
+    {"id":"1ff236292e397924857a4526","company":"Bosch","title":"Quality Engineer","review":"Role content specifies Python, Robot Framework and REST/API/UI automation; not generic manufacturing quality. Experience unconfirmed."},
+    {"id":"33eb9837072e59b51d0e169b","company":"Sigmoid","title":"Data Scientist","review":"Machine-learning/data-science role. One-year stretch and degree compatibility are explicitly flagged."},
+    {"id":"41b825f94829f50223a835ee","company":"Bosch","title":"Full Stack Software Developer with AI expertise, Pune","review":"Python/FastAPI/AI application development. Title and listed city differ; office and experience remain unconfirmed."},
+    {"id":"4404f7754698955cdeb937f3","company":"Bosch","title":"Embedded SW engineer - EPT2","review":"Embedded firmware/driver development, an ECE-adjacent technical alternative. Experience unconfirmed."},
+    {"id":"4422912f527d9c2b561f2199","company":"Bosch","title":"Generative AI & Agent Systems Engineer","review":"Direct GenAI/LLM/agent lifecycle match. Experience and office arrangement unconfirmed."},
+    {"id":"4497c09d5f947a389b509e26","company":"Amadeus","title":"Information Security Engineer","review":"Security software engineering for AI products; broader technical alternative, not a general security-support title. Experience unconfirmed."},
+    {"id":"46a198260ca47528e42a988c","company":"Bosch","title":"Model Based Development Engineer","classification":"borderline","review":"Vehicle-energy and thermal modelling may be too far from the requested stack despite engineering/Python context. Requires manual relevance review; not counted toward the nineteen technical/profile-adjacent records."},
+    {"id":"5cef4011af5436e6d0e2263d","company":"Bosch","title":"2026 EGM Ethernet Validation Engineer for SDV project in Braking System","review":"ECE/network software validation and test automation. Experience and office mode unconfirmed."},
+    {"id":"678995ba6efc107b8e2ffd5b","company":"Bosch","title":"Embedded SW engineer - EPT2","review":"Embedded driver/software work. Distinct requisition, not collapsed by title. Experience unconfirmed."},
+    {"id":"6a9b4738ac721509d77cc585","company":"Bosch","title":"Embedded SW engineer - EPT2","review":"Embedded driver/software work. Distinct requisition, not collapsed by title. Experience unconfirmed."},
+    {"id":"78348c825949cfce3940105b","company":"Qualcomm","title":"Associate Engineer","review":"Official role content identifies software engineering; generic title alone was not used. Employment type and experience remain unconfirmed."}
+  ]
+}

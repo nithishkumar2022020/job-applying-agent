@@ -1,5 +1,5 @@
 (() => {
-  if(globalThis.WranglerApply?.api_version===3)return;
+  if(globalThis.WranglerApply?.api_version===6)return;
   globalThis.WranglerApply?.cancel?.();
   let plan=null, cancelled=false, busy=false;
   const visible=element=>{
@@ -7,7 +7,7 @@
     if(!element.getClientRects().length||rect.width<2||rect.height<2)return false;
     for(let parent=element;parent;parent=parent.parentElement){
       const style=getComputedStyle(parent);
-      if(parent.hidden||parent.getAttribute('aria-hidden')==='true'||style.visibility==='hidden'||style.display==='none'||style.opacity==='0')return false;
+      if(parent.hidden||parent.inert||parent.getAttribute('aria-hidden')==='true'||style.visibility==='hidden'||style.display==='none'||style.opacity==='0')return false;
     }
     return true;
   };
@@ -46,6 +46,8 @@
   const title=descriptor=>descriptor.label||descriptor.ariaLabel||descriptor.labelledBy||descriptor.placeholder||descriptor.name||descriptor.id||'Unlabelled field';
   const options=element=>[...element.options].map(option=>({value:option.value,text:option.textContent.trim(),disabled:option.disabled||Boolean(option.closest('optgroup')?.disabled)}));
   function empty(element){
+    if(element.type==='radio')return Boolean(globalThis.RoleAtlasControls?.radioGroup(element).length)&&!RoleAtlasControls.radioGroup(element).some(node=>node.checked);
+    if(element.matches('button,[role="combobox"]')&&element.tagName!=='INPUT')return Boolean(globalThis.RoleAtlasControls?.dropdownEmpty(element));
     if(element.tagName==='SELECT'){
       const option=element.selectedOptions[0];
       return !option||option.disabled||element.value===''||/^(select|choose|please select)\b/.test(ApplyRules.normalize(option.textContent));
@@ -53,9 +55,11 @@
     return !element.value;
   }
   function adapter(element){
+    if(element.type==='radio'&&globalThis.RoleAtlasControls?.radioGroup(element).length)return 'radio';
+    if(element.tagName==='BUTTON'&&element.type==='button'&&element.getAttribute('aria-haspopup')==='listbox'&&(element.getAttribute('aria-controls')||element.getAttribute('aria-owns')))return 'dropdown';
     if(element.tagName==='SELECT'&&!element.multiple)return 'select';
     if(element.tagName==='TEXTAREA')return 'textarea';
-    if(element.tagName==='INPUT'&&['text','email','tel','url','number','search'].includes(element.type)){
+    if(element.tagName==='INPUT'&&['text','email','tel','url','number','search','date'].includes(element.type)){
       const role=element.getAttribute('role');
       return role==='combobox'?'combobox':!role||role==='textbox'?'input':null;
     }
@@ -64,17 +68,27 @@
   function prepare(field,key,profile,match){
     const element=field.element, value=profile.fields[key];
     if(value===undefined)return {reason:'No verified profile value for '+ApplyRules.names[key]};
-    if(!field.adapter)return {reason:'Upload, checkbox/radio, multiple selection or unsupported custom control; complete manually'};
+    if(!field.adapter)return {reason:'Upload, checkbox, ambiguous radio group, multiple selection or unsupported custom control; complete manually'};
+    if(key==='gpa'){
+      const explicit=field.label.match(/(?:out of|\/)\s*(\d+(?:\.\d+)?)/i);
+      const scale=explicit?Number(explicit[1]):element.type==='number'&&element.max?Number(element.max):null;
+      if(!profile.fields.gpa_scale||scale===null||scale!==Number(profile.fields.gpa_scale)||Number(value)>scale)return {reason:'GPA grading scale is missing or differs; choose the employer answer manually'};
+    }
+    if(key==='available_start_date'&&!/available|availability|earliest.*start/i.test(field.label))return {reason:'Availability date is not a job-history or education date; complete this date manually'};
+    if(key==='available_start_date'&&element.type!=='date'&&!/yyyy-mm-dd/i.test(element.getAttribute('placeholder')||''))return {reason:'Date format is unconfirmed; use a native date field or an explicit YYYY-MM-DD text field'};
+    if(element.type==='date'&&key!=='available_start_date')return {reason:'Date fields require an explicitly saved matching date, not a year or another profile value'};
     if(key==='notice_days'&&/months|weeks/.test(ApplyRules.normalize(field.label))&&Number(value)!==0)return {reason:'Notice-period units differ; do not guess a month/day conversion'};
     if(key==='notice_days'&&Number(value)!==0&&field.adapter!=='select'&&!/days?/.test(ApplyRules.normalize(field.label+' '+field.descriptor.name)))return {reason:'Notice-period units are unstated; choose the employer answer manually'};
     let output=value, transformation='';
     if(key==='phone'&&element.maxLength>0&&value.length>element.maxLength&&profile.fields.national_phone&&profile.fields.national_phone.length<=element.maxLength){
       output=profile.fields.national_phone;transformation='Used verified national phone digits to fit the field; check the country-code selector';
     }
-    if(field.adapter==='select'){
-      const option=ApplyRules.optionMatch(key,value,options(element));
+    if(field.adapter==='dropdown')return {key,value,confidence:match.confidence,reason:match.reason+' · Linked menu is opened only after your fill approval; an exact unique option is required',review_required:true};
+    if(field.adapter==='select'||field.adapter==='radio'){
+      const choices=field.adapter==='radio'?RoleAtlasControls.radioGroup(element).map((node,index)=>({value:String(index),text:[...node.labels||[]].map(labelText).join(' ').trim()||node.getAttribute('aria-label')||'',disabled:!visible(node)||unavailable(node)})):options(element);
+      const option=ApplyRules.optionMatch(key,value,choices);
       if(!option)return {reason:'No unique dropdown option matches your known value'};
-      return {key,value:output,optionValue:option.value,optionText:option.text,confidence:match.confidence,reason:match.reason,review_required:match.confidence<.9};
+      return {key,value:output,optionValue:option.value,optionText:option.text,confidence:match.confidence,reason:match.reason,review_required:match.confidence<.9||field.adapter==='radio'};
     }
     if(element.maxLength>=0&&output.length>element.maxLength)return {reason:'Known value exceeds field length; complete manually'};
     if(field.adapter!=='combobox'){
@@ -84,19 +98,21 @@
       probe.value=output;
       if(!probe.checkValidity())return {reason:'Known value does not satisfy field format/range/step; never round experience'};
     }
-    return {key,value:output,confidence:match.confidence,reason:match.reason+(transformation?' · '+transformation:''),review_required:match.confidence<.9||Boolean(transformation)||field.adapter==='combobox'};
+    return {key,value:output,confidence:match.confidence,reason:match.reason+(transformation?' · '+transformation:''),review_required:match.confidence<.9||Boolean(transformation)||field.adapter==='combobox'||['gpa','gpa_scale','languages','available_start_date','current_employer','current_job_title'].includes(key)};
   }
   function signature(field){
-    return JSON.stringify([describe(field.element),field.adapter==='select'?options(field.element):null]);
+    return JSON.stringify([describe(field.element),field.element.getAttribute('aria-controls'),field.element.getAttribute('aria-owns'),field.element.getAttribute('aria-haspopup'),field.adapter==='select'?options(field.element):null,field.adapter==='radio'?RoleAtlasControls.radioGroup(field.element).map(node=>[describe(node),node.outerHTML,node.checked]):null]);
   }
   function fresh(field){
     const element=field.element;
     return element.isConnected&&visible(element)&&!unavailable(element)&&signature(field)===field.signature;
   }
   function serialize(){
-    return {status:'preview',token:plan.token,url:plan.url,title:document.title,
+    const reasonCode=field=>field.key?'matched':ApplyRules.matchField(field.descriptor).blocked?'needs_user':!field.adapter?'unsupported_control':/No verified profile value/.test(field.reason)?'missing_profile_value':/unique|option|format|range|units|length/.test(field.reason)?'value_mismatch':'unmatched_label';
+    const report={};for(const field of plan.fields){const code=reasonCode(field);report[code]=(report[code]||0)+1;}
+    return {status:'preview',token:plan.token,url:plan.url,title:document.title,platform:globalThis.RoleAtlasControls?.platform(location.href,document)||'custom',report,
       fields:plan.fields.filter(field=>field.key).map(({element,signature,descriptor,...field})=>field),
-      manual:plan.fields.filter(field=>!field.key).map(({id,label,reason,canMap})=>({id,label,reason,canMap})),skipped:plan.skipped,
+      manual:plan.fields.filter(field=>!field.key).map(field=>({id:field.id,label:field.label,reason:field.reason,canMap:field.canMap,reason_code:reasonCode(field)})),skipped:plan.skipped,
       message:'Matched labels, accessibility hints, field names and section context to your profile. Review mappings and dropdown choices; uncertain matches are unchecked. No page data is sent to an AI service. Employers may autosave entered values.'};
   }
   function preview(profile){
@@ -105,9 +121,13 @@
     const issue=blocked();
     if(issue)return {status:'handoff',message:issue,fields:[],manual:[]};
     const validated=ApplyRules.validateProfile(profile), fields=[], skipped=[];
-    for(const element of [...document.querySelectorAll('input,textarea,select')].slice(0,300)){
-      if(!visible(element)||unavailable(element)||['hidden','submit','button','reset'].includes(element.type))continue;
-      const descriptor=describe(element), label=title(descriptor);
+    const grouped=new Set();
+    for(const element of [...document.querySelectorAll('input,textarea,select,button[type="button"][aria-haspopup="listbox"]')].slice(0,300)){
+      if(grouped.has(element)||!visible(element)||unavailable(element)||['hidden','submit','reset'].includes(element.type)||(element.type==='button'&&element.tagName!=='BUTTON'))continue;
+      const descriptor=describe(element);
+      if(element.type==='radio'&&globalThis.RoleAtlasControls){const group=RoleAtlasControls.radioGroup(element);group.forEach(node=>grouped.add(node));if(group.length){descriptor.label=RoleAtlasControls.groupLabel(element).trim();descriptor.context=descriptor.label;}}
+      const label=title(descriptor);
+      if(element.type==='radio'&&globalThis.RoleAtlasControls?.radioGroup(element).some(node=>node.checked)){skipped.push({label,reason:'Already selected; not changed'});continue;}
       if(!['checkbox','radio','file'].includes(element.type)&&!empty(element)){skipped.push({label,reason:'Already filled; not changed'});continue;}
       const field={id:crypto.randomUUID(),label,element,descriptor,adapter:adapter(element)};
       const match=ApplyRules.matchField(descriptor);
@@ -142,6 +162,29 @@
     });
     return {status:'unresolved',fields};
   }
+  function describeLearning(request){
+    if(busy||!plan||request?.token!==plan.token||Date.now()-plan.created>300000||plan.url!==location.href||blocked())return {status:'handoff',fields:[]};
+    const manual=new Map(serialize().manual.map(field=>[field.id,field]));
+    const fields=plan.fields.filter(field=>!field.key&&fresh(field)&&(field.element.type==='checkbox'?!field.element.checked:field.element.type==='file'?!field.element.files.length:empty(field.element))).slice(0,30).map(field=>({
+      id:field.id,label:title(field.descriptor).slice(0,240),context:field.descriptor.context.slice(0,240),type:field.descriptor.type,role:field.descriptor.role,adapter:field.adapter||'',
+      constraints:field.descriptor.constraints,options:field.adapter==='select'?options(field.element).slice(0,50).map(option=>option.text.slice(0,240)):[],reason_code:manual.get(field.id)?.reason_code||'unmatched_label',suggested_key:ApplyRules.matchField(field.descriptor).key||null
+    }));
+    return {status:'unresolved',fields};
+  }
+  function applyLearning(request){
+    if(busy||!plan||request?.token!==plan.token||Date.now()-plan.created>300000||plan.url!==location.href||blocked())return {status:'handoff',fields:[],manual:[]};
+    for(const rule of (request.rules||[]).slice(0,30)){
+      const field=plan.fields.find(item=>item.id===rule.field_id);
+      if(!field||field.key||!fresh(field)||!empty(field.element)||!field.adapter)continue;
+      let proposal;
+      if(rule.kind==='mapping'&&field.canMap&&ApplyRules.keys.includes(rule.key))proposal=prepare(field,rule.key,plan.profile,{confidence:1,reason:'Previously approved employer-specific profile mapping; review again'});
+      if(rule.kind==='answer'&&typeof rule.answer==='string'&&rule.answer.length<=300&&!ApplyRules.blockedReason(field.descriptor)&&field.element.type!=='date'&&!/\b(gpa|cgpa|grade|grading|date|company|employer|why|describe|explain|essay|cover letter|tell us)\b/i.test(field.label+' '+field.descriptor.context)){
+        proposal=prepare(field,'learned_answer',{fields:{...plan.profile.fields,learned_answer:rule.answer}},{confidence:1,reason:'Your explicitly approved answer for this exact question and application; review again'});
+      }
+      if(proposal?.key)Object.assign(field,proposal,{review_required:true,learned_rule_id:rule.id});
+    }
+    plan.token=crypto.randomUUID();plan.created=Date.now();return serialize();
+  }
   async function fill(request){
     if(busy||!plan||request.token!==plan.token||request.approved!==true||Date.now()-plan.created>300000||location.href!==plan.url)return {status:'handoff',message:'Preview expired, page changed or approval missing. Scan again.',filled:[]};
     const current=plan;plan=null;
@@ -158,6 +201,32 @@
         const element=field.element;
         if(!fresh(field)||!empty(element)){skipped.push(field.label+': changed or already filled');continue;}
         element.focus();
+        if(field.adapter==='radio'){
+          const group=RoleAtlasControls.radioGroup(element),choice=group[Number(field.optionValue)];
+          if(choice&&visible(choice)&&!unavailable(choice)&&group.every(node=>!node.checked)){
+            choice.click();if(choice.checked)filled.push(field.label);else skipped.push(field.label+': radio selection needs review');
+          }else skipped.push(field.label+': radio options changed; select manually');
+          continue;
+        }
+        if(field.adapter==='dropdown'){
+          element.click();
+          let choice=null,box=null;
+          for(let attempt=0;attempt<20&&!interrupted();attempt++){
+            box=RoleAtlasControls.linkedList(element);
+            const available=box?[...box.querySelectorAll('[role="option"]')].filter(node=>node.closest('[role="listbox"]')===box&&visible(node)):[];
+            const match=ApplyRules.optionMatch(field.key,field.value,available.map((node,index)=>({value:String(index),text:node.textContent.trim(),disabled:node.getAttribute('aria-disabled')==='true'||node.matches(':disabled')})));
+            if(match){choice=available[Number(match.value)];break;}
+            await new Promise(done=>setTimeout(done,100));
+          }
+          if(interrupted()||!fresh(field)||!empty(element))return {status:'handoff',message:'Dropdown or page changed. Review any partial values.',filled,skipped};
+          if(choice?.isConnected&&RoleAtlasControls.linkedList(element)===box&&!choice.closest('a[href],button[type="submit"],input[type="submit"]')){
+            choice.click();await new Promise(done=>setTimeout(done,100));
+            const displayed=element.getAttribute('aria-valuetext')||element.textContent.trim();
+            if(choice.getAttribute('aria-selected')==='true'||ApplyRules.optionMatch(field.key,field.value,[{value:'chosen',text:displayed}]))filled.push(field.label);
+            else skipped.push(field.label+': option clicked; verify selection manually');
+          }else skipped.push(field.label+': no unique linked option; choose manually');
+          continue;
+        }
         if(field.adapter==='select'){
           Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(element,field.optionValue);
           element.dispatchEvent(new Event('input',{bubbles:true}));element.dispatchEvent(new Event('change',{bubbles:true}));
@@ -167,7 +236,7 @@
         const prototype=field.adapter==='textarea'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
         const setter=Object.getOwnPropertyDescriptor(prototype,'value').set;
         let prefix='';
-        for(const character of element.type==='number'?[field.value]:Array.from(field.value)){
+        for(const character of ['number','date'].includes(element.type)?[field.value]:Array.from(field.value)){
           if(interrupted()||!fresh(field)||element.value!==prefix)return {status:'handoff',message:'Field or page changed; stopped safely. Check partially entered values.',filled,skipped};
           prefix+=character;setter.call(element,prefix);element.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:character}));
           await new Promise(done=>setTimeout(done,35));
@@ -192,8 +261,8 @@
         }else if(element.value===field.value&&element.checkValidity())filled.push(field.label);
         else skipped.push(field.label+': validation needs manual review');
       }
-      return {status:'review_required',filled,skipped,message:'Approved profile values entered. Review every field and rescan if new dependent fields appeared. Upload documents and submit manually; no Apply, Next or Submit control was clicked.'};
+      return {status:'review_required',filled,skipped,message:'Approved profile values entered. Review every field and rescan if new dependent fields appeared. Attach PDFs and submit manually, or use their separate approval panels where supported. No Apply, Next or Submit control was clicked while filling.'};
     }finally{busy=false;document.removeEventListener('submit',preventSubmit,true);}
   }
-  globalThis.WranglerApply={api_version:3,preview,resolve,describeUnresolved,fill,status:()=>({busy}),cancel:()=>{cancelled=true;return {status:'stopping'};}};
+  globalThis.WranglerApply={api_version:6,preview,resolve,describeUnresolved,describeLearning,applyLearning,fill,status:()=>({busy}),cancel:()=>{cancelled=true;return {status:'stopping'};}};
 })();

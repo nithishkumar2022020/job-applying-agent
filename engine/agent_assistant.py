@@ -15,7 +15,8 @@ ALLOWED_KEYS = frozenset((
     'national_phone', 'phone_country_code', 'linkedin', 'github', 'portfolio',
     'city', 'state', 'country', 'address_line1', 'postal_code', 'degree',
     'field_of_study', 'institution', 'graduation_year', 'full_time_years',
-    'full_time_months', 'notice_days',
+    'full_time_months', 'notice_days', 'address_line2', 'languages', 'gpa', 'gpa_scale',
+    'available_start_date', 'current_employer', 'current_job_title',
 ))
 SENSITIVE = re.compile(
     r'\b(password|captcha|otp|consent|agree|salary|compensation|ctc|gender|sex|race|'

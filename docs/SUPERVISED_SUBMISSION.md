@@ -19,7 +19,7 @@ The runtime independently refuses non-HTTPS/credential-bearing URLs and applies
 The parent owns trust checks and must verify the active tab ID/URL before each
 call. This module does not add permissions or change the popup/backend.
 
-Global API: `RoleAtlasSubmission.api_version === 1`.
+Global API: `RoleAtlasSubmission.api_version === 2`. Re-injection cancels an older runtime's outstanding approval. Final button labels accept case and whitespace variations of “Submit application”, “Submit my application” and “Send application”; ambiguous “Submit”, “Apply”, “Next” and “Continue” remain manual-only. The displayed original label and all existing form/target/approval checks remain intact.
 
 - `preview()` returns `{status:'preview', token, expires_at,
   expires_in_seconds:60, button_label, form_action, control_count, message}` or
@@ -58,8 +58,8 @@ The employer's own click/submit handlers can still transmit data after approval.
 ## Conservative site support
 
 Only an actual native HTML form with exactly one eligible visible enabled native
-submit button is supported. Its label must be exactly `Submit application`,
-`Submit my application`, or `Send application` (button edge whitespace is trimmed).
+submit button is supported. Its label must match `Submit application`,
+`Submit my application`, or `Send application` after case and whitespace normalisation.
 Generic `Apply`, `Next`, `Continue`, `Submit`, role buttons, buttons outside forms,
 ambiguous matches, validation overrides and insecure or cross-origin actions require manual
 submission. Hidden, disabled, inert and aria-disabled ancestors are respected.

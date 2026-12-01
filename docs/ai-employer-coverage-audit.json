@@ -1,0 +1,226 @@
+{
+  "schema_version": 1,
+  "observed_on": "2026-11-29",
+  "scope": "Official-source discovery audit of ten AI/stack employers; not a complete vacancy census or an eligibility certification.",
+  "branch": "gemini",
+  "baseline": {
+    "catalogue": "config/employers.json",
+    "feed_configuration": "config/discovery_sources.json",
+    "configured_sources": 147,
+    "enabled_sources": 133,
+    "target_configured_source_matches": 0,
+    "target_catalogue_state": "The ten targets had no matching configured feeds at inspection. Static catalogue entries may differ from prior persisted manual-research records; startup scale remains unverified.",
+    "meaning": "Each record's current_live_feed_status describes local configuration at inspection, not the availability of jobs on the employer's site. Concurrent parent integration may supersede this snapshot."
+  },
+  "profile_rules": {
+    "education": "BTech ECE, 2025",
+    "full_time_experience_months": 6,
+    "internship_experience": "Separate 6+ months; never combine with full-time experience to satisfy a one-year professional requirement.",
+    "joining": "Immediate",
+    "locations": "India on-site/hybrid, excluding Telangana and Andhra Pradesh; exclude remote-only roles.",
+    "employment": "Full-time only; exclude internships, apprenticeships and contracts.",
+    "functions": "Exclude sales and support roles; distinguish engineering implementation duties from a support job title.",
+    "compensation": "Minimum INR 5 LPA except MNC/product employers; unknown pay can remain a review lead, not verified compensation.",
+    "scale": "Startup employer scale remains unverified unless a dated or explicitly attributed primary-source claim is recorded. No startup label alone proves suitable scale."
+  },
+  "method": {
+    "sources": "Employer pages and their linked ATS boards; search snippets are marked separately from successfully opened detail pages.",
+    "access": "Public read-only web opens and approved public HTML/API GET requests. No login, submissions, contact harvesting, paid AI calls, blocker evasion or private API probing.",
+    "limits": "A shell, loading placeholder, empty filtered view, inaccessible page or unconfigured feed does not prove absence of jobs. No eligible-vacancy count is asserted.",
+    "documentation_change_only": true
+  },
+  "feed_candidates": [
+    {
+      "employer_id": "glean",
+      "kind": "greenhouse",
+      "slug": "gleanwork",
+      "url": "https://boards-api.greenhouse.io/v1/boards/gleanwork/jobs?content=true",
+      "status": "working_documented_public_feed_not_integrated",
+      "employer_verification": "Active, non-commented script on https://www.glean.com/careers declares company=gleanwork and fetches this jobs endpoint.",
+      "test": "HTTP 200 JSON with a jobs array; India role detail evidence inspected. No authentication or payment required for this GET.",
+      "documentation_url": "https://developers.greenhouse.io/job-board.html",
+      "robots_url": "https://boards-api.greenhouse.io/robots.txt",
+      "robots_observation": "Wildcard rule disallows /embed/ only; the inspected /v1/boards/.../jobs path is not that path.",
+      "parent_action": "Use the existing greenhouse connector with this exact verified slug; retain all location, experience, employment and relevance filters. No source/config changes made here."
+    }
+  ],
+  "targets": [
+    {
+      "employer": "Affine",
+      "employer_id": "affine",
+      "current_live_feed_status": "not_configured_at_baseline",
+      "career_url": "https://affine.ai/about-us/careers/",
+      "ats": [{"type": "sensehq", "token": "affine", "url": "https://affine.sensehq.com/careers", "employer_link_verified": true}],
+      "source_evidence": [
+        {"url": "https://affine.ai/about-us/careers/", "observed": "Careers page links its talent network/open positions to SenseHQ and describes applications through SenseHQ."},
+        {"url": "https://affine.sensehq.com/careers", "observed": "Opened board renders a zero-open-jobs indicator and an empty-results message alongside a talent-pool option; this is an observation of the rendered view, not proof of no vacancies."}
+      ],
+      "profile_relevant_roles": [],
+      "role_review_status": "No qualifying individual vacancy verified in this bounded pass.",
+      "explicit_posting_dates": null,
+      "remaining_manual_gap": "No documented public feed verified. Recheck rendered board, exact city and employment type; employer also lists Hyderabad, which is excluded. Talent-pool registration is not a vacancy or authorization to upload a resume.",
+      "scale_status": "Not independently verified in this pass."
+    },
+    {
+      "employer": "Fractal",
+      "employer_id": "fractal",
+      "current_live_feed_status": "not_configured_at_baseline",
+      "career_url": "https://fractal.wd1.myworkdayjobs.com/Careers",
+      "ats": [{"type": "workday", "tenant": "fractal", "token": "Careers", "url": "https://fractal.wd1.myworkdayjobs.com/Careers", "employer_link_verified": true}],
+      "source_evidence": [
+        {"url": "https://fractal.ai/contact-us/", "observed": "Employer's Explore careers link resolves to the exact Workday Careers board."},
+        {"url": "https://fractal.wd1.myworkdayjobs.com/Careers", "observed": "Opened destination exposes no readable vacancy text through web extraction."},
+        {"url": "https://fractal.ai/annual-report-digital/our-people/", "observed": "Official annual-report search result mentions the Imagineer campus program; this is program evidence, not an open 2025-graduate requisition."}
+      ],
+      "profile_relevant_roles": [],
+      "role_review_status": "Junior India requisition, eligible degree/batch, full-time status and work mode not verified.",
+      "explicit_posting_dates": null,
+      "remaining_manual_gap": "Review public Workday listings manually. No documented free job-list API was verified; do not promote an inferred Workday endpoint or campus-program description to a live feed/job.",
+      "scale_status": "Not re-audited; catalogue classification alone is not current scale evidence."
+    },
+    {
+      "employer": "Tiger Analytics",
+      "employer_id": "tiger-analytics",
+      "current_live_feed_status": "not_configured_at_baseline",
+      "career_url": "https://www.tigeranalytics.com/about-us/current-openings/",
+      "ats": [
+        {"type": null, "token": null, "url": "https://careers.tigeranalytics.com/tigeranalytics/", "employer_link_verified": true, "scope": "India apply links; underlying vendor unverified."},
+        {"type": "workable", "token": "tiger-analytics", "url": "https://apply.workable.com/tiger-analytics/j/895E3BB8CB", "employer_link_verified": true, "scope": "Employer-linked US MLOps example, not verified India coverage."}
+      ],
+      "source_evidence": [
+        {"url": "https://www.tigeranalytics.com/about-us/current-openings/", "observed": "India list includes Test Engineer (1-3 years) and Software Engineer12 (1-4 years); their apply links resolve to the custom India portal. US apply links include Workable."},
+        {"url": "https://careers.tigeranalytics.com/tigeranalytics/", "observed": "Public HTML is an application shell; no readable role detail verified."}
+      ],
+      "profile_relevant_roles": [
+        {"title": "Test Engineer", "location": "India, city unspecified", "experience": "1-3 years", "employment_type": null, "work_mode": null, "fit": "Experience floor exceeds six months full-time; internships cannot silently satisfy it."},
+        {"title": "Software Engineer12", "location": "India, city unspecified", "experience": "1-4 years", "employment_type": null, "work_mode": null, "fit": "Experience mismatch and anomalous title need manual validation; not an eligible lead."}
+      ],
+      "explicit_posting_dates": null,
+      "remaining_manual_gap": "India pagination/details need review; US Workable board is not a substitute. No documented working public feed verified.",
+      "scale_status": "Employer careers page self-reports 7,000+ global technologists/consultants; undated claim observed on audit date."
+    },
+    {
+      "employer": "Tredence",
+      "employer_id": "tredence",
+      "current_live_feed_status": "not_configured_at_baseline",
+      "career_url": "https://www.tredence.com/careers/greatest-of-ai",
+      "ats": [{"type": "ripplehire", "token": "rzuz0vttMaz0VxxVzDiY", "tenant": "tredence", "url": "https://tredence.ripplehire.com/candidate/?source=CAREERSITE&token=rzuz0vttMaz0VxxVzDiY", "employer_link_verified": true, "token_meaning": "Exact public career-link query parameter; no claim that this is an API credential."}],
+      "source_evidence": [
+        {"url": "https://www.tredence.com/careers/greatest-of-ai", "observed": "Join Tredence links to the exact RippleHire candidate URL recorded above."},
+        {"url": "https://www.tredence.com/company-life", "observed": "Alchemy is described as a campus-to-corporate program for new graduates, not a dated open requisition."},
+        {"url": "https://tredence.ripplehire.com/candidate/?source=CAREERSITE&token=rzuz0vttMaz0VxxVzDiY", "observed": "Opened destination yields only a minimal shell through web extraction."}
+      ],
+      "profile_relevant_roles": [],
+      "role_review_status": "No individual junior India full-time vacancy verified; graduate-program marketing is insufficient.",
+      "explicit_posting_dates": null,
+      "remaining_manual_gap": "Review RippleHire board, batch/degree eligibility, location and mode manually. No documented public listing feed verified.",
+      "scale_status": "Employer careers page self-reports 5,000+ employees; undated claim observed on audit date."
+    },
+    {
+      "employer": "Eightfold AI",
+      "employer_id": "eightfold-ai",
+      "current_live_feed_status": "not_configured_at_baseline",
+      "career_url": "https://content.eightfold.ai/company/careers/",
+      "ats": [{"type": "eightfold", "token": null, "url": "https://app.eightfold.ai/careers/search", "employer_link_verified": true}],
+      "source_evidence": [
+        {"url": "https://content.eightfold.ai/company/careers/", "observed": "View open roles points to app.eightfold.ai/careers/search."},
+        {"url": "https://app.eightfold.ai/careers/search", "observed": "Web extraction mostly exposes application configuration rather than a readable jobs list; no tenant/API slug inferred from configuration."},
+        {"url": "https://app.eightfold.ai/careers/embed", "observed": "Official-domain indexed content includes India senior/staff hybrid roles. It is not a documented listing API or complete junior-role audit."},
+        {"url": "https://app.eightfold.ai/careers?sort_by=timestamp&start=0", "observed": "Direct approved public GET returned HTTP 403; stopped that path without changing identity or bypassing access controls."}
+      ],
+      "profile_relevant_roles": [],
+      "role_review_status": "No suitable junior India full-time requisition verified. Eightfold-hosted jobs for other employers must not be attributed to Eightfold AI.",
+      "explicit_posting_dates": null,
+      "remaining_manual_gap": "Manual rendered employer-board review; no documented working free feed verified. Do not query internal matching/apply endpoints.",
+      "scale_status": "Startup scale remains unverified."
+    },
+    {
+      "employer": "Glean",
+      "employer_id": "glean",
+      "current_live_feed_status": "not_configured_at_baseline",
+      "career_url": "https://www.glean.com/careers",
+      "ats": [{"type": "greenhouse", "token": "gleanwork", "url": "https://boards-api.greenhouse.io/v1/boards/gleanwork/jobs?content=true", "employer_link_verified": true}],
+      "source_evidence": [
+        {"url": "https://www.glean.com/careers", "observed": "Active HTML script supplies gleanwork and the Greenhouse jobs URL. Text-only extraction shows template/empty-filter messages, so those messages must not be treated as no jobs."},
+        {"url": "https://boards-api.greenhouse.io/v1/boards/gleanwork/jobs?content=true", "observed": "Approved public GET returned HTTP 200 JSON; India role descriptions inspected. See top-level feed_candidates for documentation/robots evidence."}
+      ],
+      "profile_relevant_roles": [
+        {"title": "Quality Assurance Engineer", "url": "https://job-boards.greenhouse.io/gleanwork/jobs/4012824005", "location": "Bangalore, India", "experience": "2+ years automation/manual testing", "work_mode": "Hybrid, four office days weekly", "employment_type": null, "api_updated_at": "2026-10-22T01:31:06-04:00", "fit": "Not eligible on verified full-time experience; update timestamp is not posting date."},
+        {"title": "Software Engineer, Backend", "url": "https://job-boards.greenhouse.io/gleanwork/jobs/4006731005", "location": "Bangalore, India", "experience": "Minimum 6+ years", "work_mode": null, "employment_type": null, "api_updated_at": "2026-10-20T12:21:38-04:00", "fit": "Non-senior title masks a senior experience floor; exclude, not a junior match."}
+      ],
+      "explicit_posting_dates": null,
+      "remaining_manual_gap": "Parent can integrate existing Greenhouse connector now. Still assess every role's degree, experience, employment and mode; feed verification is not eligibility verification.",
+      "scale_status": "Employer-authored ATS descriptions self-report 1,000+ employees globally; undated claim, not independently verified current headcount."
+    },
+    {
+      "employer": "TrueFoundry",
+      "employer_id": "truefoundry",
+      "current_live_feed_status": "not_configured_at_baseline",
+      "career_url": "https://www.truefoundry.com/careers",
+      "ats": [{"type": "careerpuck", "token": "truefoundry", "url": "https://app.careerpuck.com/job-board/truefoundry", "employer_link_verified": true, "backend_ats": null}],
+      "source_evidence": [
+        {"url": "https://www.truefoundry.com/careers", "observed": "Come Build With Us links to the exact CareerPuck board. General benefits permit remote or Bengaluru office work, not role-specific mode evidence."},
+        {"url": "https://app.careerpuck.com/job-board/truefoundry", "observed": "Opened destination is a JS shell. Official board search snippet lists Bengaluru Backend Interns, Frontend Intern, and senior/core/SRE engineering roles; detail eligibility not verified."}
+      ],
+      "profile_relevant_roles": [],
+      "role_review_status": "Visible junior-looking examples are internships, excluded. Senior listings are not junior matches; no suitable full-time role verified.",
+      "explicit_posting_dates": null,
+      "remaining_manual_gap": "Render board manually. CareerPuck job URLs containing gh_jid do not establish a Greenhouse board token; no guessed backend slug or working documented public feed recorded.",
+      "scale_status": "Startup scale remains unverified."
+    },
+    {
+      "employer": "Yellow.ai",
+      "employer_id": "yellow-ai",
+      "current_live_feed_status": "not_configured_at_baseline",
+      "career_url": "https://yellow.ai/career/",
+      "ats": [],
+      "source_evidence": [
+        {"url": "https://yellow.ai/career/", "observed": "Official careers page's open-position link resolves to the same page in web extraction; no external ATS link verified. General culture describes mostly remote with some hybrid workplaces."},
+        {"url": "https://yellow.ai/career/", "observed": "Direct public HTML GET returned HTTP 403; no retry with alternate identity or bypass attempted."},
+        {"url": "https://careers.yellow.ai/jobs/Careers", "observed": "Employer-controlled subdomain found by search, but not linked from the inspected parent page; opened view contains only inputs."},
+        {"url": "https://careers.yellow.ai/jobs/Careers/157454000000803145/GTM-recruiter?source=CareerSite", "observed": "Official-subdomain search result marks GTM recruiter no longer accepting applications, with date string 04/02/2025. Not an active technical junior lead."}
+      ],
+      "profile_relevant_roles": [],
+      "explicit_posting_dates": [{"raw": "04/02/2025", "source_url": "https://careers.yellow.ai/jobs/Careers/157454000000803145/GTM-recruiter?source=CareerSite", "meaning": "Closed recruiter's Date Opened/Posted on field; locale not inferred."}],
+      "remaining_manual_gap": "No exact ATS type/token promoted without employer-link evidence. No working documented feed verified; manual review must confirm current openings, on-site/hybrid mode and technical relevance.",
+      "scale_status": "Startup scale remains unverified."
+    },
+    {
+      "employer": "Haptik",
+      "employer_id": "haptik",
+      "current_live_feed_status": "not_configured_at_baseline",
+      "career_url": "https://www.haptik.ai/careers",
+      "ats": [{"type": "freshteam", "token": "haptik", "url": "https://haptik.freshteam.com/jobs", "employer_link_verified": true, "url_note": "Tracking query removed from employer's linked public board URL."}],
+      "source_evidence": [
+        {"url": "https://www.haptik.ai/careers", "observed": "Explore All Open Positions links to Haptik's Freshteam board."},
+        {"url": "https://haptik.freshteam.com/jobs", "observed": "Opened employer-linked board lists full-time Mumbai engineering roles and separately marks contracts, support and remote implementation work; those excluded classes must not become junior leads."}
+      ],
+      "profile_relevant_roles": [
+        {"title": "Voice AI Engineer (Hybrid)", "url": "https://haptik.freshteam.com/jobs/HVivFopqkiC1/voice-ai-engineer-hybrid", "location": "Mumbai, Maharashtra", "employment_type": "Full Time", "work_mode": "Hybrid; form confirms Mumbai office/relocation", "experience": "Strong voice/telephony and hands-on backend experience; no numerical minimum observed", "compensation": "Unknown", "fit": "Potential technical review lead, not verified junior fit. Confirm skills, seniority and whether customer-implementation duties conflict with support-role exclusion."},
+        {"title": "Software Engineer - Backend", "url": "https://haptik.freshteam.com/jobs/8RrzHwmKvc5h/software-engineer-backend", "location": "Mumbai, Maharashtra", "employment_type": "Full Time", "work_mode": null, "experience": "2-6 years; computer engineering degree required", "fit": "Experience mismatch; ECE acceptance also unverified."}
+      ],
+      "explicit_posting_dates": null,
+      "remaining_manual_gap": "Readable board is a manual HTML discovery candidate, not a verified documented free JSON feed. No Freshteam authenticated API assumed available.",
+      "scale_status": "Voice role self-reports 200+ employees; undated and contains historical 2023/2024 context, so current scale remains unverified. Board describes Jio subsidiary ownership."
+    },
+    {
+      "employer": "Wadhwani AI",
+      "employer_id": "wadhwani-ai",
+      "current_live_feed_status": "not_configured_at_baseline",
+      "career_url": "https://www.wadhwaniai.org/careers/",
+      "ats": [{"type": "zoho_recruit", "token": "wadhwaniai", "url": "https://wadhwaniai.zohorecruit.in/jobs/Careers/146520000001503109/Associate-Machine-Learning-Scientist?source=CareerSite", "employer_link_verified": true}],
+      "source_evidence": [
+        {"url": "https://www.wadhwaniai.org/careers/", "observed": "Employer directly links job-specific Zoho Recruit pages. QA Engineer, Associate Machine Learning Scientist and Associate ML Scientist I/II are labelled remote; Noida ASR/LLM scientist titles are also listed."},
+        {"url": "https://wadhwaniai.zohorecruit.in/jobs/Careers/146520000001670065/Machine-Learning-Scientist-ASR-?source=CareerSite", "observed": "Employer-linked detail opens as a minimal shell; qualifications and employment type not readable."},
+        {"url": "https://wadhwaniai.zohorecruit.in/jobs/Careers/146520000001290130/Machine-Learning-Scientist-LLM-?source=CareerSite", "observed": "Employer-linked detail opens as a minimal shell; junior eligibility and work mode unverified."}
+      ],
+      "profile_relevant_roles": [
+        {"title": "Associate Machine Learning Scientist", "location": "Remote Job", "url": "https://wadhwaniai.zohorecruit.in/jobs/Careers/146520000001503109/Associate-Machine-Learning-Scientist?source=CareerSite", "fit": "Excluded by explicit remote label, regardless of associate title."},
+        {"title": "Machine Learning Scientist (LLM)", "location": "Noida, India", "experience": null, "employment_type": null, "work_mode": null, "fit": "Manual discovery candidate only; city does not prove on-site/hybrid or junior eligibility."}
+      ],
+      "explicit_posting_dates": null,
+      "remaining_manual_gap": "Review Noida detail pages manually; no documented working public feed verified. Vijayawada Program Officer is geographically excluded. Old-site role descriptions are not current vacancy proof.",
+      "scale_status": "Scale remains unverified; do not infer commercial-startup scale or compensation from catalogue category."
+    }
+  ]
+}

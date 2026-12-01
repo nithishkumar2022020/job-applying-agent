@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: python -m pip install pyyaml fastapi httpx 'uvicorn[standard]' openroles==0.5.1
+      - run: python -m pip install pyyaml fastapi httpx 'uvicorn[standard]' openroles==0.5.1 'reportlab>=4.2.0' 'pypdf>=5.0.0' 'fonttools>=4.55.0'
       - run: cp config/profile.example.yaml config/profile.yaml
       - run: python -m unittest discover -s tests -p 'test_*.py' -v
       - run: node --check web/app.js
@@ -24,6 +24,7 @@ jobs:
       - run: node --check web/map-3d.js
       - run: node --check extension/popup.js && node --check extension/autofill.js
       - run: node --check extension/submission.js
+      - run: node --check extension/profile-sync.js && node --check extension/field-learning.js && node --check extension/background.js && node --check extension/form-assistant.js && node --check extension/automatic-sites.js
       - run: python -m pip install playwright
       - run: python -m playwright install --with-deps chromium
       - run: python tests/check_apply_browser.py

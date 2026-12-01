@@ -56,8 +56,59 @@ test('dropdown matching handles explicit units and unique options without roundi
   assert.equal(rules.optionMatch('country','India',options(['India','India'])),null);
 });
 test('profile derivations remain explicit and reject conflicting experience',()=>{
-  const value=rules.validateProfile({schema_version:1,fields:{phone:'+91 9989928002',phone_country_code:'+91',full_time_months:6}});
-  assert.equal(value.fields.national_phone,'9989928002');
+  const value=rules.validateProfile({schema_version:1,fields:{phone:'+91 0000000000',phone_country_code:'+91',full_time_months:6}});
+  assert.equal(value.fields.national_phone,'0000000000');
   assert.equal(value.fields.full_time_years,'0.5');
   assert.throws(()=>rules.validateProfile({schema_version:1,fields:{full_time_years:.5,full_time_months:12}}));
+});
+test('full-time skill and internship experience cannot become total work experience',()=>{
+  for(const label of ['Years of full-time Python experience','Full-time relevant experience in years','Full-time internship experience in months','Full-time experience using Kubernetes in years']){
+    assert.equal(rules.matchField({label,name:'full_time_years'}).key,null,label);
+  }
+  assert.equal(rules.matchField({ariaLabel:'Years of Python experience',name:'full_time_years'}).key,null);
+  assert.equal(rules.matchField({label:'Years of full-time experience',context:'Python skills'}).key,null);
+  assert.equal(rules.fieldKey('Full-time work experience in months'),'full_time_months');
+  assert.equal(rules.fieldKey('Years of full-time professional experience'),'full_time_years');
+});
+test('sensitive and third-party questions stay blocked across accessibility and metadata',()=>{
+  for(const field of [
+    {ariaLabel:'Expected pay',autocomplete:'email'},
+    {label:'Email',name:'currentSalary'},
+    {labelledBy:'Annual remuneration',name:'full_name'},
+    {placeholder:'Referee email',type:'email'},
+    {label:'Email',context:'Professional referees'},
+    {label:'First name',id:'ref_1_first_name'},
+    {ariaLabel:'I agree to the declaration',name:'full_name'},
+  ]){
+    const result=rules.matchField(field);
+    assert.equal(result.key,null,JSON.stringify(field));
+    assert.equal(result.blocked,true,JSON.stringify(field));
+  }
+});
+test('non-current and institution locations never receive the current candidate address',()=>{
+  for(const field of [
+    {label:'Permanent city',autocomplete:'address-level2'},
+    {label:'Address line 2',autocomplete:'address-line1'},
+    {label:'Full postal address',autocomplete:'street-address'},
+    {ariaLabel:'Preferred city',autocomplete:'address-level2'},
+    {label:'City',context:'University address',autocomplete:'address-level2'},
+    {label:'Postal code',context:'Previous address',autocomplete:'postal-code'},
+  ]) assert.equal(rules.matchField(field).key,null,JSON.stringify(field));
+  assert.equal(rules.fieldKey('Address line 1'),'address_line1');
+  assert.equal(rules.fieldKey('Current city'),'city');
+  assert.equal(rules.matchField({label:'Preferred name',autocomplete:'name'}).key,null);
+});
+test('education scope and graduation components do not substitute unrelated profile values',()=>{
+  for(const field of [
+    {label:'Name',context:'University details',autocomplete:'name'},
+    {label:'Degree',context:'Secondary school'},
+    {label:'Institution',context:'Masters education'},
+    {label:'Year of passing',context:'Higher secondary school'},
+    {label:'Graduation month',name:'graduation_year'},
+    {label:'Expected graduation year',name:'graduation_year'},
+  ])assert.equal(rules.matchField(field).key,null,JSON.stringify(field));
+  assert.equal(rules.fieldKey('University name'),'institution');
+  assert.equal(rules.fieldKey('Degree'),'degree');
+  assert.equal(rules.fieldKey('Graduation year'),'graduation_year');
+  assert.equal(rules.optionMatch('graduation_year','2025',[{text:'2025 months',value:'wrong'}]),null);
 });

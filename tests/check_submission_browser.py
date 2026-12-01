@@ -73,7 +73,7 @@ def main():
             checks += 1
 
         plan = load()
-        assert page.evaluate('RoleAtlasSubmission.api_version') == 1
+        assert page.evaluate('RoleAtlasSubmission.api_version') == 2
         assert plan['status'] == 'preview' and plan['control_count'] == 8, plan
         assert plan['expires_in_seconds'] == 60 and plan['button_label'] == 'Submit application'
         assert plan['form_action'] == 'https://fixture.example.invalid/receive'
@@ -168,7 +168,7 @@ def main():
 
         unsupported = [
             FORM.replace('Submit application', label) for label in
-            ['Apply', 'Next', 'Continue', 'Submit', 'submit application', 'Submit application now']
+            ['Apply', 'Next', 'Continue', 'Submit', 'Submit application now']
         ] + [
             FORM.replace('</fieldset>', '<button>Send application</button></fieldset>'),
             FORM.replace('<button type="submit">', '<button type="button">'),
@@ -215,7 +215,7 @@ def main():
             assert plan['status'] == 'handoff', setup
             rejected(plan)
 
-        for label in ['Submit application', 'Submit my application', 'Send application']:
+        for label in ['Submit application', 'Submit my application', 'Send application', 'Submit Application', 'SUBMIT APPLICATION', 'submit application', '  Submit   application  ']:
             for button in [f'<button type="submit">{label}</button>', f'<input type="submit" value="{label}">']:
                 plan = load(FORM.replace('<button type="submit">Submit application</button>', button),
                             setup='window.WranglerApply={status:()=>({busy:false})}')

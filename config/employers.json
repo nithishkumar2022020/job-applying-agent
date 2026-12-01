@@ -3,6 +3,20 @@
   "updated_at": "2026-11-27",
   "scope_note": "A curated research universe, not an exhaustive list of all companies or verified India vacancies. Industry labels overlap. Employee counts are intentionally unknown unless sourced. Live feeds and verification are tracked separately.",
   "employers": [
+    {
+      "id": "bolna",
+      "name": "Bolna",
+      "category": "startup",
+      "industry": "Voice AI & agent deployment",
+      "priority_tier": 3,
+      "homepage": "https://www.bolna.ai/",
+      "career_url": "https://jobs.ashbyhq.com/bolna",
+      "employee_count": null,
+      "employee_count_source": null,
+      "india_hiring_status": "unverified",
+      "verification_status": "linked_board",
+      "note": "Official homepage links this public Ashby board. An employer posting describes a team of approximately 25, not verified mid-sized scale. Compensation and individual eligibility must be reviewed; no claim of better pay."
+    },
     {"id":"qad","name":"QAD","category":"product","industry":"Enterprise software & AI platforms","priority_tier":1,"homepage":"https://www.qad.com","career_url":"https://www.qad.com/about/careers","employee_count":null,"employee_count_source":null,"india_hiring_status":"unverified","verification_status":"pending","note":"Verified employer-hosted SmartRecruiters board. Individual India roles still require profile screening."},
     {"id":"eurofins","name":"Eurofins","category":"mnc","industry":"Life sciences & enterprise IT","priority_tier":1,"homepage":"https://www.eurofins.com","career_url":"https://careers.eurofins.com/","employee_count":null,"employee_count_source":null,"india_hiring_status":"unverified","verification_status":"pending","note":"India IT and laboratory roles coexist; only profile-relevant technical roles are candidates."},
     {"id":"nec-software-solutions","name":"NEC Software Solutions","category":"mnc","industry":"Enterprise software & digital engineering","priority_tier":1,"homepage":"https://www.necsws.com","career_url":"https://www.necsws.com/careers/","employee_count":null,"employee_count_source":null,"india_hiring_status":"unverified","verification_status":"pending","note":"Employer-hosted India ATS verified; experience and work arrangement assessed per listing."},

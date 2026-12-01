@@ -1,0 +1,194 @@
+{
+  "checked_at": "2026-11-29T17:48:53.668510+00:00",
+  "scope": "Bounded employer-source refresh, not complete India coverage",
+  "before": {
+    "found": 7859,
+    "candidates": 28,
+    "shortlisted": 0,
+    "review": 28,
+    "excluded": 7831
+  },
+  "after": {
+    "found": 7992,
+    "candidates": 28,
+    "shortlisted": 0,
+    "review": 28,
+    "excluded": 7964
+  },
+  "sources": [
+    {
+      "name": "Haptik · official Voice AI position watch",
+      "status": "ok",
+      "coverage": {
+        "scope": "position_watchlist",
+        "scope_key": "7a40ccfda413a935af6b",
+        "listings_complete": true,
+        "details_complete": true,
+        "discovered": 1,
+        "fetched_details": 1,
+        "deferred": 0,
+        "reused_details": 0
+      },
+      "error": null
+    },
+    {
+      "name": "Glean · official Greenhouse board",
+      "status": "ok",
+      "coverage": {
+        "scope": "full_board",
+        "scope_key": "8704f3491fe0e7193533",
+        "listings_complete": true,
+        "details_complete": true,
+        "discovered": 121,
+        "fetched_details": 121,
+        "deferred": 0,
+        "reused_details": 0
+      },
+      "error": null
+    },
+    {
+      "name": "Sopra Steria · official India sitemap window",
+      "status": "partial",
+      "coverage": {
+        "scope": "sitemap_window",
+        "scope_key": "09c774bf7abf3da276e6",
+        "listings_complete": false,
+        "details_complete": false,
+        "discovered": 14,
+        "fetched_details": 12,
+        "deferred": 0,
+        "reused_details": 0
+      },
+      "error": "Job page unavailable: HTTP 404; Job page unavailable: no JobPosting on the page; Bounded sitemap window, not a complete employer scan; unvisited cached records were not retired"
+    },
+    {
+      "name": "QAD · official India SmartRecruiters board",
+      "status": "partial",
+      "coverage": {
+        "scope": "india_board",
+        "scope_key": "b36141c262d118fea979",
+        "listings_complete": true,
+        "details_complete": false,
+        "discovered": 50,
+        "fetched_details": 0,
+        "deferred": 50,
+        "reused_details": 9
+      },
+      "error": "50 detail checks deferred; 9 cached descriptions retained"
+    },
+    {
+      "name": "Eurofins · official India SmartRecruiters board",
+      "status": "partial",
+      "coverage": {
+        "scope": "india_board",
+        "scope_key": "e214a6a669c6d70ad519",
+        "listings_complete": true,
+        "details_complete": false,
+        "discovered": 367,
+        "fetched_details": 20,
+        "deferred": 347,
+        "reused_details": 84
+      },
+      "error": "347 detail checks deferred; 84 cached descriptions retained"
+    },
+    {
+      "name": "NEC Software Solutions · official India SmartRecruiters board",
+      "status": "partial",
+      "coverage": {
+        "scope": "india_board",
+        "scope_key": "fe9ed7ad173d2350a039",
+        "listings_complete": true,
+        "details_complete": false,
+        "discovered": 57,
+        "fetched_details": 1,
+        "deferred": 56,
+        "reused_details": 12
+      },
+      "error": "56 detail checks deferred; 12 cached descriptions retained"
+    },
+    {
+      "name": "BETSOL · official India SmartRecruiters board",
+      "status": "partial",
+      "coverage": {
+        "scope": "india_board",
+        "scope_key": "795e8d1df227750e41f2",
+        "listings_complete": true,
+        "details_complete": false,
+        "discovered": 26,
+        "fetched_details": 0,
+        "deferred": 26,
+        "reused_details": 14
+      },
+      "error": "26 detail checks deferred; 14 cached descriptions retained"
+    },
+    {
+      "name": "Konecranes · official India SmartRecruiters board",
+      "status": "partial",
+      "coverage": {
+        "scope": "india_board",
+        "scope_key": "637e8d05f8252075c31d",
+        "listings_complete": true,
+        "details_complete": false,
+        "discovered": 69,
+        "fetched_details": 0,
+        "deferred": 69,
+        "reused_details": 26
+      },
+      "error": "69 detail checks deferred; 26 cached descriptions retained"
+    },
+    {
+      "name": "Bosch India Careers",
+      "status": "partial",
+      "coverage": {
+        "scope": "india_board",
+        "scope_key": "8398aeba65cba3c838d9",
+        "listings_complete": true,
+        "details_complete": false,
+        "discovered": 701,
+        "fetched_details": 20,
+        "deferred": 681,
+        "reused_details": 218
+      },
+      "error": "681 detail checks deferred; 218 cached descriptions retained"
+    },
+    {
+      "name": "Freshworks India Careers",
+      "status": "partial",
+      "coverage": {
+        "scope": "india_board",
+        "scope_key": "73da36c57801314a58a7",
+        "listings_complete": true,
+        "details_complete": false,
+        "discovered": 30,
+        "fetched_details": 0,
+        "deferred": 30,
+        "reused_details": 0
+      },
+      "error": "30 detail checks deferred; 0 cached descriptions retained"
+    }
+  ],
+  "new_review_leads": [
+    {
+      "id": "fbfd9ab3109bec6c9d126f31",
+      "company": "Bosch",
+      "title": "AI/ML Expert",
+      "url": "https://jobs.smartrecruiters.com/BoschGroup/744000139000108-ai-ml-expert?oga=true",
+      "warnings": [
+        "Hybrid/on-site arrangement unconfirmed; not a confirmed office match",
+        "Stretch: requires 1 years versus 0.5 full-time; internship not counted as full-time",
+        "Salary not disclosed or unparsed; included for review without assuming compensation"
+      ]
+    },
+    {
+      "id": "0b0182fcc7c23ec86abab209",
+      "company": "Haptik",
+      "title": "Voice AI Engineer (Hybrid)",
+      "url": "https://haptik.freshteam.com/jobs/HVivFopqkiC1/Voice%20AI%20Engineer%20(Hybrid)",
+      "warnings": [
+        "Experience eligibility not confirmed",
+        "Salary not disclosed or unparsed; included for review without assuming compensation",
+        "Employer scale and better compensation require verification"
+      ]
+    }
+  ]
+}

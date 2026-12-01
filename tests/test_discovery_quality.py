@@ -7,12 +7,16 @@ from unittest.mock import patch
 
 from engine.company_feeds import SourceResult
 from engine.discovery import DiscoveryStore, assess
-from engine.job_evidence import annual_compensation, description_sections
+from engine.job_evidence import annual_compensation, description_sections, parse_date
 from engine.job_identity import canonical_url, decorate
 from test_discovery import PROFILE, SOURCE, job
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_placeholder_dates_are_not_expiry_or_publication_evidence(self):
+        self.assertIsNone(parse_date('0001-01-01T00:00:00'))
+        self.assertIsNone(parse_date('0'))
+
     def evaluate(self, **updates):
         return assess(dict(asdict(job(**updates)), category='product'), PROFILE)
 
@@ -41,6 +45,11 @@ class EvidenceTests(unittest.TestCase):
         result = self.evaluate(description='Python. 0–2 years experience. This is a remote role.')
         self.assertEqual(result['work_mode'], 'unknown')
         self.assertFalse(result['office_experience_confirmed'])
+
+    def test_explicit_title_arrangement_is_not_hybrid_cloud_keyword(self):
+        self.assertEqual(self.evaluate(title='Voice AI Engineer (Hybrid)', work_mode='')['work_mode'], 'hybrid')
+        self.assertEqual(self.evaluate(title='Python Engineer - Remote', work_mode='')['status'], 'excluded')
+        self.assertEqual(self.evaluate(title='Hybrid Cloud Engineer', work_mode='')['work_mode'], 'unknown')
 
     def test_unknown_pay_is_not_guaranteed_by_office_filter(self):
         result = self.evaluate(salary_text=None)

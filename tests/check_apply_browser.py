@@ -33,7 +33,7 @@ def main():
             page.goto('https://jobs.lever.co/fixture/job')
             if body != FORM:
                 page.set_content(body)
-            for filename in ('rules.js', 'autofill.js'):
+            for filename in ('rules.js', 'controls.js', 'autofill.js'):
                 page.add_script_tag(content=(BASE / 'extension' / filename).read_text())
             return page.evaluate('profile => WranglerApply.preview(profile)', PROFILE)
 
@@ -106,7 +106,7 @@ def main():
         };</script>'''
         page.goto('https://careers.example.invalid/apply')
         page.set_content(generic)
-        for filename in ('rules.js', 'autofill.js'):
+        for filename in ('rules.js', 'controls.js', 'autofill.js'):
             page.add_script_tag(content=(BASE / 'extension' / filename).read_text())
         expanded = {'schema_version': 1, 'fields': {'full_name': 'Fixture Candidate', 'first_name': 'Fixture', 'last_name': 'Candidate',
                     'email': 'fixture@example.invalid', 'city': 'Noida', 'country': 'India', 'degree': 'Bachelor of Technology',
@@ -270,7 +270,7 @@ def main():
         scan_for_ai()
         popup.evaluate('window.failAI=true')
         popup.locator('#ai-suggest').click()
-        popup.wait_for_function("document.getElementById('ai-status').textContent.includes('ROLEATLAS_AGENT_EXTENSION_ID=')")
+        popup.wait_for_function("document.getElementById('ai-status').textContent.includes('Local access denied')")
         assert popup.locator('#manual [data-map]').is_enabled()
         popup.evaluate('window.failAI=false;window.unavailableAI=true')
         popup.locator('#ai-suggest').click()

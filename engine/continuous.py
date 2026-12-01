@@ -12,6 +12,7 @@ from engine.alerts import AlertStore
 from engine.job_evidence import parse_date
 from engine.employers import company_key
 from engine.events import EventLog
+from engine.employer_discovery import INSPECTION_VERSION
 
 
 class DiscoveryLease:
@@ -65,9 +66,9 @@ def research_targets(base, store, clock):
     for item in catalogue:
         previous = verification.get(item['id'], {})
         checked = parse_date(previous.get('checked_at'))
-        restricted = any(re.search(r'403|429|robots|permission|certificate', note, re.I) for note in [*previous.get('access_notes', []), previous.get('verification_note', '')])
+        restricted = any(re.search(r'403|429|robots|crawl delay|permission|certificate', note, re.I) for note in [*previous.get('access_notes', []), previous.get('verification_note', '')])
         cooldown = timedelta(days=7 if restricted else 30)
-        upgraded = not restricted and previous.get('inspection_version', 0) < 2
+        upgraded = not restricted and previous.get('inspection_version', 0) < INSPECTION_VERSION
         if company_key(item['name']) not in live and (not checked or clock - checked >= cooldown or upgraded):
             eligible.append(item)
     eligible.sort(key=lambda item: (item['priority_tier'], verification.get(item['id'], {}).get('checked_at', ''), item['name']))
@@ -80,7 +81,7 @@ def research_targets(base, store, clock):
 
 
 class ContinuousEngine:
-    def __init__(self, base, store, profile, start_scan, start_research, busy, pause_scan=None):
+    def __init__(self, base, store, profile, start_scan, start_research, busy, pause_scan=None, adaptive=None):
         self.base, self.store, self.profile = Path(base), store, profile
         self.start_scan, self.start_research, self.busy = start_scan, start_research, busy
         self.alerts = AlertStore(store)
@@ -89,6 +90,7 @@ class ContinuousEngine:
         self.heartbeat = None
         self.sleep_assertion = None
         self.pause_scan = pause_scan
+        self.adaptive = adaptive
         self.auto_stopping = False
         self.logs = EventLog(store)
         self.last_state = None
@@ -121,6 +123,8 @@ class ContinuousEngine:
     async def tick(self, clock=None):
         clock = clock or datetime.now(timezone.utc)
         self.heartbeat = clock.isoformat()
+        if self.adaptive:
+            await asyncio.to_thread(self.adaptive.observe_pilot, clock)
         self.power = await asyncio.to_thread(environment)
         allowed = self.settings()['enabled'] and self.power.get('ac') and self.power.get('online')
         state = 'paused' if not self.settings()['enabled'] else 'power_unknown' if self.power.get('ac') is None else 'battery' if not self.power.get('ac') else 'offline' if not self.power.get('online') else 'working' if self.busy() else 'waiting'
@@ -165,6 +169,8 @@ class ContinuousEngine:
             schedule.update(next_research=(clock + timedelta(days=1)).isoformat(), error=None,
                             research_note=f'{len(targets)} employer gaps queued' if targets else 'No employer gaps due; cooldowns retained')
             self.store.meta('engine_schedule', schedule)
+        elif self.adaptive:
+            await self.adaptive.tick(clock, self.power)
 
     async def run(self):
         self.running = True

@@ -1,0 +1,9 @@
+RoleAtlas includes ATS host patterns and platform detection adapted from
+CareerAgent extension/src/lib/autofill/platform.ts (MIT).
+Source: https://github.com/koteshrv/career-agent
+Reviewed commit: 1d5f668f2465a46534deb952a9ae9613b9f58cc3
+Adapted component: controls.js platform detection.
+The complete upstream licence is in CAREER_AGENT_LICENSE.txt.
+
+RoleAtlas's approval gates, dropdown/radio adapters and diagnostics are local
+implementations. No AGPL seeder, API or web application code is included.

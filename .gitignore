@@ -36,3 +36,5 @@ data/*.worker.lock
 data/service-logs/
 data/feed-cache/
 config/profile.yaml
+config/.profile-save-*.tmp
+data/documents/

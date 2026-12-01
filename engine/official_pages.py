@@ -8,10 +8,86 @@ import urllib.request
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
+from urllib.parse import urljoin
 
 from engine.company_feeds import Job, USER_AGENT, clean_text
 
 ROBOTS_CACHE = {}
+
+
+class EmployerRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, hosts):
+        self.hosts = hosts
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        parsed = urlparse(urljoin(request.full_url, new_url))
+        if parsed.scheme != 'https' or parsed.hostname not in self.hosts or parsed.username or parsed.password:
+            raise ValueError('Official job redirect leaves the reviewed employer hosts')
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
+def read_structured_page(url, hosts):
+    import openroles
+    from openroles import _http
+    parsed = urlparse(url)
+    if parsed.scheme != 'https' or parsed.hostname not in hosts or parsed.username or parsed.password:
+        raise ValueError('Only reviewed official HTTPS job URLs are allowed')
+    openroles.configure(user_agent=USER_AGENT)
+    allowed, reason = _http.robots_allows(parsed.netloc, [parsed.path or '/'])
+    if not allowed:
+        raise ValueError('Official page access unconfirmed: ' + str(reason))
+    opener = urllib.request.build_opener(EmployerRedirect(hosts))
+    request = urllib.request.Request(url, headers={'User-Agent': USER_AGENT, 'Accept': 'text/html'})
+    with opener.open(request, timeout=25) as response:
+        return response.read(3000000).decode('utf-8', errors='replace'), response.url
+
+
+def fetch_structured_watchlist(source):
+    from openroles.providers import careersite
+    from engine.company_feeds import SourceResult, openroles_job
+    from engine.job_identity import canonical_url
+    jobs, errors = [], []
+    hosts = set(source.get('allowed_hosts', []))
+    for listing in source.get('listings', [])[:10]:
+        url = listing['url']
+        try:
+            html, final_url = read_structured_page(url, hosts)
+            parser = VisibleJobText()
+            parser.feed(html)
+            visible = ' '.join(parser.parts)
+            if re.search(r'this (?:job|position|role) (?:is closed|has been filled|is no longer available)|no longer accepting applications', visible, re.I):
+                continue
+            matched = []
+            for posting in careersite.postings(html):
+                item = careersite._job(source.get('homepage', url), final_url, posting)
+                if not item:
+                    continue
+                same_url = canonical_url(item.url) == canonical_url(url)
+                same_title = bool(listing.get('title') and clean_text(item.title).casefold() == clean_text(listing['title']).casefold())
+                if same_url and (not listing.get('title') or same_title):
+                    matched.append(item)
+            if len(matched) == 1 and matched[0].description:
+                job = openroles_job(source, matched[0])
+            elif source.get('kind') == 'official_role_pages' and not matched:
+                from engine.research_verifier import semantic_job
+                job = semantic_job(source, html, final_url)
+                if canonical_url(final_url) != canonical_url(url) or not listing.get('title') or clean_text(job.title).casefold() != clean_text(listing['title']).casefold():
+                    raise ValueError('Semantic listing title or identity differs; cached record retained')
+            else:
+                raise ValueError('Exact official JobPosting detail could not be verified; cached record retained')
+            job.source_kind = source.get('kind', 'official_jsonld')
+            jobs.append(job)
+        except urllib.error.HTTPError as error:
+            status = error.code
+            error.close()
+            if status not in (404, 410):
+                errors.append('Official job unavailable: HTTP ' + str(status))
+        except Exception as error:
+            errors.append(str(error)[:250])
+    if len(source.get('listings', [])) > 10:
+        errors.append('Watchlist request limit reached; unvisited records retained')
+    return SourceResult(jobs, listings_complete=not errors, details_complete=not errors, coverage_scope='position_watchlist',
+                        discovered_count=len(source.get('listings', [])), fetched_detail_count=len(jobs), errors=errors)
 
 
 def read_public(url):

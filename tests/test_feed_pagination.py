@@ -46,11 +46,13 @@ class FeedPaginationTests(unittest.TestCase):
             self.assertFalse(result.listings_complete)
             self.assertIn('absent cached records were not retired', result.errors[0])
 
-    def test_fresher_product_support_is_not_dropped_by_title_filter(self):
+    def test_support_metadata_is_retained_without_spending_detail_budget(self):
         item = {'id': '123', 'name': 'IT Product Support', 'location': {'country': 'in'}}
         detail = {'name': item['name'], 'location': {'city': 'Bangalore'}, 'jobAd': {'sections': {
             'jobDescription': {'text': 'Python. Fresh graduates are encouraged to apply.'}}}, 'applyUrl': 'https://example.invalid/123'}
-        with patch('engine.company_feeds.fetch_json', side_effect=[{'content': [item], 'totalFound': 1}, detail]):
+        with patch('engine.company_feeds.fetch_json', side_effect=[{'content': [item], 'totalFound': 1}, detail]) as fetch:
             jobs = fetch_smartrecruiters({'name': 'Fixture', 'slug': 'fixture'})
         self.assertEqual(len(jobs), 1)
         self.assertEqual(jobs[0].title, 'IT Product Support')
+        self.assertEqual(jobs[0].details_status, 'deferred')
+        self.assertEqual(fetch.call_count, 1)

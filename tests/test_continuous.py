@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 from engine.alerts import AlertStore, delivery_time
 from engine.continuous import ContinuousEngine, DiscoveryLease, research_targets
+from engine.employer_discovery import INSPECTION_VERSION
 from engine.discovery import DiscoveryStore
 from engine.local_service import service_definition
 
@@ -140,6 +141,18 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.scan.await_count, 2)
         self.assertEqual(datetime.fromisoformat(self.store.meta('engine_schedule')['next_scan']), CLOCK + timedelta(days=3, hours=6))
 
+    async def test_adaptive_research_is_separate_from_feed_and_employer_schedules(self):
+        from types import SimpleNamespace
+        observed = []
+        adaptive = SimpleNamespace(tick=AsyncMock(), observe_pilot=lambda clock: observed.append(clock))
+        self.engine.adaptive = adaptive
+        self.store.meta('engine_schedule', dict(next_scan=(CLOCK+timedelta(hours=6)).isoformat(), next_research=(CLOCK+timedelta(days=1)).isoformat()))
+        await self.engine.tick(CLOCK)
+        adaptive.tick.assert_awaited_once_with(CLOCK, dict(ac=True, online=True))
+        self.assertEqual(observed, [CLOCK])
+        self.scan.assert_not_awaited()
+        self.research.assert_not_awaited()
+
     async def test_battery_offline_and_user_pause_do_not_search(self):
         for power in [dict(ac=False, online=True), dict(ac=True, online=False), dict(ac=None, online=None)]:
             with patch('engine.continuous.environment', return_value=power):
@@ -219,7 +232,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         chosen = research_targets(self.base, self.store, CLOCK)
         self.assertEqual(len(chosen), 20)
         self.assertEqual(sum(identifier.startswith('mnc-') for identifier in chosen), 10)
-        self.store.meta('employer_verification', {identifier: dict(checked_at=CLOCK.isoformat(), access_notes=[], inspection_version=2) for identifier in chosen})
+        self.store.meta('employer_verification', {identifier: dict(checked_at=CLOCK.isoformat(), access_notes=[], inspection_version=INSPECTION_VERSION) for identifier in chosen})
         remaining = research_targets(self.base, self.store, CLOCK + timedelta(days=1))
         self.assertFalse(set(chosen) & set(remaining))
 

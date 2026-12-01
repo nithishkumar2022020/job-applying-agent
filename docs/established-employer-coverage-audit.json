@@ -1,0 +1,520 @@
+{
+  "schema_version": 1,
+  "checked_at": "2026-11-29T17:29:59Z",
+  "scope": "Bounded official-career and linked-ATS audit of exactly ten established employers; research evidence, not an expanded employer catalogue or an application queue.",
+  "ownership": "Only this new audit file; no code, configuration, test, profile, resume, credential, or job-dataset changes.",
+  "candidate_constraints": {
+    "degree": "BTech Electronics and Communication Engineering",
+    "graduation_year": 2025,
+    "full_time_experience_months": 6,
+    "internship_experience_months": "6+; separate from full-time employment",
+    "availability": "Immediate",
+    "country": "India",
+    "work_modes": ["onsite", "hybrid"],
+    "excluded_states": ["Telangana", "Andhra Pradesh"],
+    "excluded_engagements": ["internship", "apprenticeship", "contract", "fixed-term contract", "temporary", "part-time"],
+    "salary_policy": "Unknown salary is acceptable for research. Established/MNC employers may use the user's below-5-LPA exception; do not invent compensation.",
+    "experience_policy": "Never combine internships with six months of full-time experience to satisfy a one-year professional or non-internship minimum.",
+    "unknown_policy": "Missing batch, branch, employment type, work mode, skills match, or notice-period evidence is unknown, not confirmed eligibility. Review leads are not accepted jobs."
+  },
+  "method": {
+    "tools": ["public web search", "public page open", "follow official outbound career/ATS links"],
+    "evidence_priority": "Official detail and current explicit status override search summaries, relative posting dates, programme marketing, and generic Apply buttons.",
+    "access_policy": "No paid models, authentication, applications, registration, resume/profile access, CAPTCHA solving, access-block circumvention, or alternate-client retries against denied resources.",
+    "coverage_limits": "Search-index extracts can be stale; empty JavaScript shells are not zero vacancies. No exhaustive pagination, public API validation, or application-flow validation was performed. All employers retain manual gaps.",
+    "deadline_policy": "Record a date only when explicit on the inspected official source. Closed without a surviving deadline remains closed with a null deadline; do not reconstruct from aggregators."
+  },
+  "summary": {
+    "employers_audited": 10,
+    "fully_verified_eligible_open_jobs": 0,
+    "official_requisition_review_leads": 2,
+    "review_leads": ["amazon:10611128", "wipro:216335"],
+    "accepted_jobs": [],
+    "manual_gap_employers": 10,
+    "interpretation": "Two actual official requisitions warrant further eligibility verification; neither is certified as a qualifying permanent onsite/hybrid job. Zero accepted jobs is not evidence of no suitable vacancies."
+  },
+  "parent_handoff": {
+    "public_source_priorities": [
+      {
+        "employer": "Adobe",
+        "official_referrer": "https://www.adobe.com/careers.html",
+        "verified_link": "https://adobe.wd5.myworkdayjobs.com/external_experienced",
+        "kind": "Officially linked Workday tenant/site",
+        "read_result": "Public link verified; ATS list and inspected job detail returned no readable lines. No API endpoint or feed tested.",
+        "implementation_research": "Use adobe / wd5 / external_experienced as verified provenance if extending existing Workday support; preserve empty-shell/manual-gap status rather than claiming successful ingestion."
+      },
+      {
+        "employer": "ADP",
+        "official_referrer": "https://jobs.adp.com/en/teams/technology/",
+        "verified_link": "https://jobs.adp.com/en/jobs/ind171339/scs-tax-experience-171339/",
+        "kind": "Readable public requisition detail, linked from official technology careers page",
+        "read_result": "Description, requisition, date, location and recruiting.adp.com application link visible without login.",
+        "implementation_research": "Potential public HTML/structured-data adapter research, not an already verified API. Read details because opaque project titles do not encode experience."
+      },
+      {
+        "employer": "Wipro",
+        "official_referrer": "https://careers.wipro.com/content/Early-Careers/?locale=en_in",
+        "verified_link": "https://careers.wipro.com/job/DEVELOPER-L1/216335-en_US",
+        "kind": "Official SAP-backed public job detail",
+        "read_result": "Readable official requisition found through public search; not represented as an Elite programme vacancy.",
+        "implementation_research": "Public detail-page discovery and evidence extraction can improve homepage-only coverage; L1 does not prove fresher eligibility."
+      },
+      {
+        "employer": "Infosys",
+        "official_referrer": "https://www.infosys.com/careers/graduates.html",
+        "verified_link": "https://career.infosys.com/joblist?companyhiringtype=IL&countrycode=IN",
+        "kind": "Official India job-list destination",
+        "read_result": "One-line reader shell; not a verified public feed or zero-result response.",
+        "implementation_research": "Replace homepage-only manual link with this exact destination; keep manual coverage until usable listing/detail retrieval exists."
+      },
+      {
+        "employer": "Atlassian",
+        "official_referrer": "https://www.atlassian.com/company/careers/details/27577",
+        "verified_link": "https://careers-apac-atlassian.icims.com/jobs/27577/software-engineer/job?mode=apply",
+        "kind": "Officially linked regional iCIMS application destination",
+        "read_result": "410 Gone; do not enqueue this requisition despite surviving company-page text.",
+        "implementation_research": "Verify downstream status; company-page persistence alone cannot prove vacancy freshness. No reusable public iCIMS API tested."
+      }
+    ]
+  },
+  "targets": [
+    {
+      "employer": "TCS",
+      "employer_id": "tcs",
+      "career_url": "https://www.tcs.com/careers/india/tcs-all-india-nqt-hiring",
+      "verification_status": "closed_programme_manual_watch",
+      "sources": [
+        {
+          "url": "https://www.tcs.com/careers/india/tcs-all-india-nqt-hiring",
+          "access": "read",
+          "evidence": "NQT covers 2024/2025/2026 and BTech in any specialization, up to two years' work experience. Registration explicitly closed. Requires full-time study, 60% throughout, no backlogs, stipulated course duration, education gaps <=24 months and age 18-28. Internships do not count for salary fitment."
+        },
+        {
+          "url": "https://nextstep.tcsapps.com/indiacampus/",
+          "linked_from": "https://www.tcs.com/careers/india/tcs-all-india-nqt-hiring",
+          "access": "empty_reader_shell",
+          "evidence": "Official NextStep destination; no login or registration attempted."
+        }
+      ],
+      "programme": {
+        "name": "All India NQT Hiring",
+        "status": "closed",
+        "registration_start": "2026-02-18",
+        "registration_deadline": null,
+        "deadline_note": "Current official page replaces end date with Closed; no surviving official deadline verified in this pass.",
+        "test_start": "2026-03-10",
+        "degree_fit": "BTech ECE and 2025 are within stated degree/batch scope, conditional on other academic criteria; not an open vacancy.",
+        "location_fit": "Actual posting and permitted city assignment unverified.",
+        "action": "manual_watch_not_job"
+      },
+      "job_findings": [],
+      "remaining_manual_gap": true,
+      "manual_gap": "Monitor an explicitly reopened engineering drive and permitted posting; no live lateral requisition established in this bounded pass. Keep paid TCS iON assessment products separate from employer hiring."
+    },
+    {
+      "employer": "Infosys",
+      "employer_id": "infosys",
+      "career_url": "https://www.infosys.com/careers/graduates.html",
+      "verification_status": "official_india_ats_link_verified_manual_gap",
+      "sources": [
+        {
+          "url": "https://www.infosys.com/careers/graduates.html",
+          "access": "read",
+          "evidence": "India and Apply Now link to official India portal; graduate landing-page and competitions are not proof of an open 2025 engineering job."
+        },
+        {
+          "url": "https://www.infosys.com/careers/apply.html",
+          "access": "read",
+          "evidence": "Official Apply Now also links the same India portal."
+        },
+        {
+          "url": "https://career.infosys.com/joblist?companyhiringtype=IL&countrycode=IN",
+          "linked_from": "https://www.infosys.com/careers/apply.html",
+          "access": "empty_reader_shell",
+          "evidence": "No usable requisition text returned."
+        }
+      ],
+      "restrictions": {"degree": null, "batch": null, "experience": null, "registration_deadline": null},
+      "job_findings": [],
+      "remaining_manual_gap": true,
+      "manual_gap": "Read actual India job-list results and detail criteria in a permitted interactive session. Do not assume Systems Engineer, Specialist Programmer or a graduate programme is open for 2025 ECE from the landing page."
+    },
+    {
+      "employer": "Wipro",
+      "employer_id": "wipro",
+      "career_url": "https://careers.wipro.com/content/Early-Careers/?locale=en_in",
+      "verification_status": "actual_requisition_requires_manual_eligibility_review",
+      "sources": [
+        {
+          "url": "https://careers.wipro.com/content/Early-Careers/?locale=en_in",
+          "access": "read",
+          "evidence": "Elite describes engineering graduate hiring without a verified current drive, batch or deadline. Turbo targets selected institutes. Programme information is not a vacancy."
+        },
+        {
+          "url": "https://careers.wipro.com/job/DEVELOPER-L1/216335-en_US",
+          "access": "read",
+          "evidence": "Official Developer L1 detail, Bengaluru, dated 26 November 2026; coding/unit-testing assistance and AI Native Agentic Commerce skill requirement. No explicit degree, batch, experience duration, permanent status or work model in inspected text."
+        }
+      ],
+      "programme": {"name": "Elite", "status": "information_only_open_drive_unverified", "registration_deadline": null, "action": "manual_watch_not_job"},
+      "job_findings": [
+        {
+          "job_id": "216335",
+          "title": "DEVELOPER L1",
+          "proof_url": "https://careers.wipro.com/job/DEVELOPER-L1/216335-en_US",
+          "posted_date": "2026-11-26",
+          "listing_status": "official_detail_present_application_availability_unverified",
+          "location": "Bengaluru, Karnataka, India",
+          "degree_requirement": null,
+          "batch_requirement": null,
+          "experience_requirement": null,
+          "employment_type": null,
+          "work_mode": null,
+          "salary_lpa": null,
+          "application_deadline": null,
+          "fit": "manual_review_not_accepted_job",
+          "unknowns": ["ECE and 2025 eligibility", "experience floor", "AI Native Agentic Commerce skills match", "permanent full-time status", "onsite/hybrid model", "immediate joining acceptance", "working application route"],
+          "note": "Do not substitute third-party fresher or one-year claims for missing official criteria; no Apply action was taken."
+        }
+      ],
+      "remaining_manual_gap": true,
+      "manual_gap": "Verify requisition eligibility and engagement before promotion; separately monitor Elite for an explicit dated engineering drive."
+    },
+    {
+      "employer": "Cognizant",
+      "employer_id": "cognizant",
+      "career_url": "https://careers.cognizant.com/india-en/pathways-to-cognizant/genc-program/",
+      "verification_status": "current_genc_track_ineligible_degree_manual_watch",
+      "sources": [
+        {
+          "url": "https://careers.cognizant.com/india-en/pathways-to-cognizant/genc-program/",
+          "access": "read",
+          "evidence": "Currently advertised Analyst Trainee is for three-year full-time UG degrees, batches 2024/2025/2026; Apply Now links Superset."
+        },
+        {
+          "url": "https://app.joinsuperset.com/company/cognizant/AT-UG3-2026.html",
+          "linked_from": "https://careers.cognizant.com/india-en/pathways-to-cognizant/genc-program/",
+          "access": "read",
+          "evidence": "Confirms three-year UG, 2024/2025/2026, 50% academics, Service Desk alignment, fresher treatment without prior experience credit. No registration deadline observed."
+        },
+        {
+          "url": "https://careers.cognizant.com/india-en/pathways-to-cognizant/students-and-new-grads/",
+          "access": "read",
+          "evidence": "Official student/new-grad navigation was inspected; not a qualifying requisition."
+        }
+      ],
+      "programme": {
+        "name": "GenC Analyst Trainee, three-year UG track",
+        "degree_requirement": "Three-year full-time undergraduate degree; not BTech",
+        "batch_requirement": [2024, 2025, 2026],
+        "experience_rule": "Selected candidates join as freshers; prior work experience not considered",
+        "registration_deadline": null,
+        "degree_fit": "ineligible",
+        "action": "exclude_current_track_watch_engineering_separately"
+      },
+      "job_findings": [],
+      "remaining_manual_gap": true,
+      "manual_gap": "No qualifying India engineering requisition verified. A matching 2025 batch alone cannot override the three-year-degree exclusion. Verify an engineering GenC track or actual India technology requisition separately."
+    },
+    {
+      "employer": "HCLTech",
+      "employer_id": "hcltech",
+      "career_url": "https://www.hcltech.com/careers/campus-hiring",
+      "verification_status": "engineering_programme_registration_blocked_manual_watch",
+      "sources": [
+        {
+          "url": "https://www.hcltech.com/careers/campus-hiring",
+          "access": "read",
+          "evidence": "GET accepts BE/BTech/ME/MTech. AMP says engineering any branch, off-campus allowed; 65% throughout for Lucknow/Nagpur/Vijayawada/Madurai, 70% elsewhere. Ascend salaries 3.75 LPA in those locations, 4.50 elsewhere; separate nonengineering Graduate Trainee track. No explicit 2025 drive/deadline verified."
+        },
+        {
+          "url": "https://freshers.hcltech.com/",
+          "linked_from": "https://www.hcltech.com/careers/campus-hiring",
+          "access": "403_forbidden",
+          "evidence": "Official Apply Now destination denied the web reader; stopped without circumvention."
+        },
+        {
+          "url": "https://freshers.hcltech.com/application-form/",
+          "access": "403_forbidden_search_extract_only",
+          "evidence": "Search extract showed email validation, mobile OTP and CAPTCHA; direct reader denied. No form interaction."
+        }
+      ],
+      "programme": {
+        "name": "Graduate Engineer Trainee / AMP",
+        "degree_fit": "BTech ECE consistent with general any-branch engineering description",
+        "batch_requirement": null,
+        "experience_requirement": "Fresh engineering graduates; treatment of existing six months' full-time work not verified",
+        "registration_deadline": null,
+        "salary_exception": "General Ascend compensation below 5 LPA is not automatically excluded under established-employer exception; not an offer or vacancy.",
+        "location_restriction": "Vijayawada is excluded Andhra Pradesh; other named permitted cities do not guarantee assignment.",
+        "action": "manual_watch_not_job"
+      },
+      "job_findings": [],
+      "remaining_manual_gap": true,
+      "manual_gap": "Confirm an actual 2025-eligible permanent engineering opening, academic scores and permitted location through authorized manual access; registration landing page is not vacancy proof."
+    },
+    {
+      "employer": "Tech Mahindra",
+      "employer_id": "tech-mahindra",
+      "career_url": "https://careers.techmahindra.com/",
+      "verification_status": "official_live_listing_sample_no_fit_manual_gap",
+      "sources": [
+        {
+          "url": "https://careers.techmahindra.com/",
+          "access": "read",
+          "evidence": "Official recent IT jobs expose title, skills, experience and city. Sample Software Engineer in Mumbai requires 4-10 years; Sr E&D Engineer Bengaluru requires 3-8. Other inspected entries were senior and/or abroad. Registration fields are not vacancies."
+        },
+        {
+          "url": "https://careers.techmahindra.com/Forms/HomeScreen/images/Recruitment_Fraud.pdf",
+          "access": "official_search_extract",
+          "evidence": "Employer-hosted fraud guidance identifies careers.techmahindra.com as its career portal."
+        }
+      ],
+      "restrictions": {"degree": null, "batch": null, "minimum_experience_years_in_mumbai_sample": 4, "registration_deadline": null},
+      "job_findings": [],
+      "rejected_listing_samples": [
+        {"title": "Software Engineer", "location": "Mumbai", "experience_years": "4-10", "reason": "Experience exceeds six months full-time", "proof_url": "https://careers.techmahindra.com/", "job_id": null}
+      ],
+      "remaining_manual_gap": true,
+      "manual_gap": "Only recent-job sample inspected; no complete keyword/filter pagination or low-experience requisition detail established. Do not generalize sample seniority to all Tech Mahindra openings."
+    },
+    {
+      "employer": "Amazon",
+      "employer_id": "amazon",
+      "career_url": "https://www.amazon.jobs/en/search?base_query=software+development+engineer&country=IND&loc_query=India",
+      "verification_status": "actual_2025_requisition_requires_degree_and_engagement_review",
+      "sources": [
+        {
+          "url": "https://www.amazon.jobs/en/search?base_query=&country=IND&loc_query=TN%2C+India&region=Tamil+Nadu",
+          "access": "search_extract_then_reader_shell",
+          "evidence": "Official indexed results surfaced university SDE-I 10611128; reader version omitted job rows, so details were opened individually."
+        },
+        {
+          "url": "https://www.amazon.jobs/en/jobs/10611128/software-dev-engineer-i-amazon-university-talent-acquisition",
+          "access": "read",
+          "evidence": "Actual university SDE-I requisition, specifically 2025/2026 graduates, bachelor's CS/computer engineering/related field, CS fundamentals and programming. Technical internships preferred, no explicit professional minimum. Rolling review; Bengaluru, Hyderabad, Chennai and Delhi listed."
+        },
+        {
+          "url": "https://www.amazon.jobs/en/jobs/10580008/software-development-engineer-i",
+          "access": "read",
+          "evidence": "Different SDE-I requires at least one year non-internship professional development and is Hyderabad-only; both fail this candidate's constraints."
+        }
+      ],
+      "job_findings": [
+        {
+          "job_id": "10611128",
+          "title": "Software Dev Engineer I, Amazon University Talent Acquisition",
+          "proof_url": "https://www.amazon.jobs/en/jobs/10611128/software-dev-engineer-i-amazon-university-talent-acquisition",
+          "listing_status": "official_detail_with_apply_link_present",
+          "degree_requirement": "Bachelor's or higher in CS, computer engineering, or related field",
+          "batch_requirement": [2025, 2026],
+          "experience_requirement": "No numeric professional minimum stated; prior technical internships preferred",
+          "batch_fit": "matches_2025",
+          "degree_fit": "manual_related_field_review_ECE_not_explicitly_named",
+          "locations_as_published": ["IND, KA, Bengaluru", "IND, TS, Hyderabad", "IND, TN, Chennai", "IND, UP, Delhi"],
+          "location_review": "Bengaluru and Chennai are permitted; reject Hyderabad. Preserve employer's unusual UP/Delhi string rather than silently correcting it; confirm actual placement.",
+          "employment_type": null,
+          "work_mode": null,
+          "salary_lpa": null,
+          "application_deadline": null,
+          "deadline_note": "Rolling review explicitly stated, no date provided",
+          "fit": "manual_review_not_accepted_job",
+          "unknowns": ["ECE accepted as related field", "permanent full-time status", "onsite/hybrid model", "permitted location assignment", "immediate joining/start date", "candidate skill evidence"],
+          "note": "No application or login. Do not inherit the non-internship minimum from unrelated SDE-I requisitions."
+        },
+        {
+          "job_id": "10580008",
+          "title": "Software Development Engineer I",
+          "proof_url": "https://www.amazon.jobs/en/jobs/10580008/software-development-engineer-i",
+          "listing_status": "official_detail_with_apply_link_present",
+          "degree_requirement": "CS or equivalent preferred",
+          "batch_requirement": null,
+          "experience_requirement": "1+ years non-internship professional software development",
+          "location": "Hyderabad, Telangana, India",
+          "application_deadline": null,
+          "fit": "exclude",
+          "reasons": ["Six months full-time does not meet one non-internship year", "Excluded Telangana location"]
+        }
+      ],
+      "remaining_manual_gap": true,
+      "manual_gap": "Validate review-lead branch/engagement/location/start conditions; no exhaustive Amazon India requisition search or downstream application availability check."
+    },
+    {
+      "employer": "Adobe",
+      "employer_id": "adobe",
+      "career_url": "https://careers.adobe.com/us/en",
+      "verification_status": "official_workday_provenance_verified_detail_freshness_gap",
+      "sources": [
+        {
+          "url": "https://www.adobe.com/careers.html",
+          "access": "read",
+          "evidence": "Official page links both careers.adobe.com and Workday external_experienced."
+        },
+        {
+          "url": "https://adobe.wd5.myworkdayjobs.com/external_experienced",
+          "linked_from": "https://www.adobe.com/careers.html",
+          "access": "empty_reader_shell",
+          "evidence": "Tenant and site verified from official link, not guessed; no readable job list."
+        },
+        {
+          "url": "https://careers.adobe.com/us/en/university",
+          "access": "read",
+          "evidence": "General internships and university programmes, not a verified India 2025 vacancy."
+        },
+        {
+          "url": "https://careers.adobe.com/us/en/interns-technical",
+          "linked_from": "https://careers.adobe.com/us/en/university",
+          "access": "unresolved_dynamic_template",
+          "evidence": "No-results text includes unresolved pageStateData placeholders; cannot treat as a genuine empty result set."
+        },
+        {
+          "url": "https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced/job/Software-Development-Engineer_R170273",
+          "access": "official_index_extract_only_direct_reader_empty",
+          "evidence": "Indexed SDE R170273 describes full-time Bangalore/Noida, CS bachelor's/master's, C++ and algorithms. Index crawl is months old; direct open has no readable lines."
+        }
+      ],
+      "job_findings": [
+        {
+          "job_id": "R170273",
+          "title": "Software Development Engineer",
+          "proof_url": "https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced/job/Software-Development-Engineer_R170273",
+          "listing_status": "stale_official_index_only_current_open_status_unverified",
+          "degree_requirement": "Bachelor's/master's in Computer Science; indexed text has no related-field alternative",
+          "batch_requirement": null,
+          "experience_requirement": "No numeric minimum in inspected index text",
+          "location": "Bangalore / Noida",
+          "employment_type": "Full time in indexed text; current permanent status unverified",
+          "work_mode": null,
+          "salary_lpa": null,
+          "application_deadline": null,
+          "fit": "do_not_promote_degree_mismatch_and_stale_evidence",
+          "reasons": ["BTech ECE does not satisfy explicit CS degree wording as written", "Current vacancy status cannot be verified from reader shell"]
+        }
+      ],
+      "remaining_manual_gap": true,
+      "manual_gap": "Read current official India engineering details using a permitted supported surface; test any future Workday adapter separately. Do not infer an open role from a months-old Posted 2 Days Ago extract."
+    },
+    {
+      "employer": "Atlassian",
+      "employer_id": "atlassian",
+      "career_url": "https://www.atlassian.com/company/careers/all-jobs?team=Interns%2CGraduates",
+      "verification_status": "readable_jobs_and_linked_icims_with_freshness_and_fit_exclusions",
+      "sources": [
+        {
+          "url": "https://www.atlassian.com/company/careers/earlycareers",
+          "access": "official_search_extract",
+          "evidence": "Graduate programme description is general; it does not establish a current India 2025 opening."
+        },
+        {
+          "url": "https://www.atlassian.com/company/careers/all-jobs?team=Interns%2CGraduates",
+          "access": "read",
+          "evidence": "Reader showed multiple functions despite team query; do not assume query enforced. Visible graduate subsection listed 2027 US/Canada roles, not qualifying India jobs; internships excluded."
+        },
+        {
+          "url": "https://www.atlassian.com/company/careers/details/25813",
+          "access": "read",
+          "evidence": "Software Engineer 2027 Graduate US: Seattle hybrid, currently enrolled bachelor's/master's, graduating by August 2027; no sponsorship."
+        },
+        {
+          "url": "https://www.atlassian.com/company/careers/details/27577",
+          "access": "read",
+          "evidence": "Software Engineer India, explicitly fully remote, 1-3+ years JavaScript/TypeScript experience, degree preferably CS or equivalent; official Apply link points to APAC iCIMS."
+        },
+        {
+          "url": "https://careers-apac-atlassian.icims.com/jobs/27577/software-engineer/job?mode=apply",
+          "linked_from": "https://www.atlassian.com/company/careers/details/27577",
+          "access": "410_gone",
+          "evidence": "Downstream application destination is gone; surviving company detail not sufficient proof of current availability."
+        }
+      ],
+      "job_findings": [
+        {
+          "job_id": "25813",
+          "title": "Software Engineer, 2027 Graduate U.S.",
+          "proof_url": "https://www.atlassian.com/company/careers/details/25813",
+          "degree_requirement": "Currently enrolled bachelor's/master's in CS or related technical field",
+          "batch_requirement": "2027 graduate track; degree completion by August 2027",
+          "location": "Seattle, United States",
+          "work_mode": "hybrid",
+          "application_deadline": null,
+          "fit": "exclude",
+          "reasons": ["Not India", "Current-enrolment/2027 graduate track does not establish eligibility for an already-graduated 2025 candidate"]
+        },
+        {
+          "job_id": "27577",
+          "title": "Software Engineer",
+          "proof_url": "https://www.atlassian.com/company/careers/details/27577",
+          "listing_status": "company_detail_survives_downstream_410",
+          "degree_requirement": "Bachelor's/master's, preferably CS or equivalent experience",
+          "batch_requirement": null,
+          "experience_requirement": "1-3+ years JavaScript/TypeScript and supporting libraries; internship counting unspecified",
+          "location": "India; Bengaluru label",
+          "work_mode": "fully remote",
+          "salary_lpa": null,
+          "application_deadline": null,
+          "fit": "exclude",
+          "reasons": ["Explicitly fully remote, outside requested onsite/hybrid", "Linked application destination returned 410 Gone", "Do not assume separate internship time satisfies stated experience"]
+        }
+      ],
+      "remaining_manual_gap": true,
+      "manual_gap": "No qualifying 2025 India graduate vacancy verified. Search all India functions and confirm role-specific office requirement; employer-wide office choice does not override a fully remote role."
+    },
+    {
+      "employer": "ADP",
+      "employer_id": "adp",
+      "career_url": "https://jobs.adp.com/en/locations/apac/india/",
+      "verification_status": "public_detail_and_recruiting_link_verified_sample_ineligible",
+      "sources": [
+        {
+          "url": "https://jobs.adp.com/en/locations/apac/india/",
+          "access": "read_with_search_reader_disagreement",
+          "evidence": "Official India landing page links job search. Reader showed Show 0 jobs while index showed recent requisitions; the zero label is not reliable vacancy evidence."
+        },
+        {
+          "url": "https://jobs.adp.com/en/jobs/?mylocation=India&orderby=0&page=1&pagesize=20&rType=0&radius=100",
+          "linked_from": "https://jobs.adp.com/en/locations/apac/india/",
+          "access": "read_filter_not_enforced_in_reader",
+          "evidence": "Returned global jobs including US and Philippines despite India query. Validate locations per record rather than trusting URL filters."
+        },
+        {
+          "url": "https://jobs.adp.com/en/teams/technology/",
+          "access": "read",
+          "evidence": "Readable technology requisition cards, including ind171339, despite Show 0 jobs label."
+        },
+        {
+          "url": "https://jobs.adp.com/en/jobs/ind171339/scs-tax-experience-171339/",
+          "linked_from": "https://jobs.adp.com/en/teams/technology/",
+          "access": "read",
+          "evidence": "Actual Python/ML job, Hyderabad, posted 26 November 2026, requires 8+ years; official Apply Now links recruiting.adp.com."
+        },
+        {
+          "url": "https://recruiting.adp.com/srccar/public/RTI.home?c=1046545&d=External&lang=en-US&r=5001226914606&rb=CareerSite",
+          "linked_from": "https://jobs.adp.com/en/jobs/ind171339/scs-tax-experience-171339/",
+          "access": "reader_cache_miss",
+          "evidence": "ATS destination provenance verified but destination could not be read. No login or submission."
+        }
+      ],
+      "job_findings": [
+        {
+          "job_id": "ind171339",
+          "title": "SCS Tax Experience 171339",
+          "proof_url": "https://jobs.adp.com/en/jobs/ind171339/scs-tax-experience-171339/",
+          "posted_date": "2026-11-26",
+          "listing_status": "official_detail_present_downstream_unverified",
+          "degree_requirement": null,
+          "batch_requirement": null,
+          "experience_requirement": "8+ years hands-on Python development",
+          "location": "Hyderabad, Telangana, India",
+          "employment_type": null,
+          "work_mode": null,
+          "salary_lpa": null,
+          "application_deadline": null,
+          "fit": "exclude",
+          "reasons": ["Far exceeds six months full-time experience", "Excluded Telangana location"]
+        }
+      ],
+      "remaining_manual_gap": true,
+      "manual_gap": "Need permitted India city and low-experience detail verification plus pagination. Public Associate Software Engineer Chennai claims found only on nonprimary sources were not promoted or used as eligibility evidence. No absence-of-jobs claim."
+    }
+  ]
+}

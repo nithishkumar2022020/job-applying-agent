@@ -1,7 +1,8 @@
 (() => {
-  if(globalThis.RoleAtlasSubmission?.api_version===1)return;
+  if(globalThis.RoleAtlasSubmission?.api_version===2)return;
+  globalThis.RoleAtlasSubmission?.cancel?.();
   let plan=null, observer=null, timer=null;
-  const labels=new Set(['Submit application','Submit my application','Send application']);
+  const labels=new Set(['submit application','submit my application','send application']);
   const warning='Inspect every field, attachment and consent yourself before approving. Unchecked attestations are never changed. Custom widgets need manual review. Employers may autosave values before submission.';
   const handoff=message=>({status:'handoff',message});
   const secure=url=>{
@@ -27,7 +28,7 @@
   const action=({button,form})=>button.hasAttribute('formaction')?button.formAction:form.action;
   const eligible=()=>[...document.querySelectorAll('button,input[type="submit"]')].filter(element=>
     element.type==='submit'&&element.form instanceof HTMLFormElement&&element.closest('form')===element.form&&
-    labels.has(label(element))&&visible(element)&&enabled(element));
+    labels.has(label(element).replace(/\s+/g,' ').trim().toLowerCase())&&visible(element)&&enabled(element));
   function blocked(){
     if(window.top!==window||!secure(location.href))return 'Only a parent-approved trusted HTTPS top-level page is supported.';
     if(document.visibilityState!=='visible')return 'Return to the visible application tab and preview again.';
@@ -109,5 +110,5 @@
     catch{return {status:'submission_attempted_unconfirmed',message:'One approved click was attempted but raised an error. No confirmation is inferred. Check the employer site yourself; no retry.'};}
     return {status:'submission_attempted_unconfirmed',message:'One approved final-button click was attempted. No confirmation is inferred and nothing is marked submitted. Check the employer site yourself; no retry.'};
   }
-  globalThis.RoleAtlasSubmission={api_version:1,preview,submit,cancel};
+  globalThis.RoleAtlasSubmission={api_version:2,preview,submit,cancel};
 })();

@@ -72,6 +72,28 @@ def main():
         assert page.locator('#submission-approve').is_disabled()
         assert 'Submit manually' in page.locator('#submission-status').inner_text()
         assert not errors, errors
+        page.evaluate('''() => {
+          window.observationCalls=[];
+          window.fetch=async(url,options)=>{window.observationCalls.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({recorded:true})};};
+        }''')
+        page.evaluate("recordObservation({url:'https://careers.example.invalid/application'},'fields_filled_unconfirmed')")
+        assert page.evaluate('observationCalls.length') == 0
+        page.evaluate("chrome.permissions.request=async()=>true")
+        page.locator('#workspace-activity').evaluate("control=>control.closest('details').open=true")
+        page.locator('#workspace-activity').check()
+        page.wait_for_function("document.getElementById('workspace-activity-status').textContent.startsWith('On for')")
+        page.evaluate("recordObservation({url:'https://careers.example.invalid/application#private'},'fields_filled_unconfirmed')")
+        reports = page.evaluate('observationCalls')
+        assert len(reports) == 1
+        assert reports[0]['url'] == 'http://127.0.0.1:8011/api/workspace/observations'
+        assert set(reports[0]['body']) == {'job_url', 'event', 'idempotency_key'}
+        assert reports[0]['body']['job_url'] == 'https://careers.example.invalid/application'
+        page.evaluate("recordObservation({url:'https://careers.example.invalid/application?token=private'},'fields_filled_unconfirmed')")
+        assert page.evaluate('observationCalls.length') == 1
+        page.evaluate("()=>{window.fetch=async()=>{throw Error('Local API unavailable')};}")
+        page.evaluate("recordObservation({url:'https://careers.example.invalid/application'},'fields_filled_unconfirmed')")
+        assert 'No retry' in page.locator('#workspace-activity-status').inner_text()
+        assert page.evaluate('window.submitCalls.length') == 1
         page.reload()
         page.wait_for_function("document.getElementById('submission-history').textContent.includes('click attempted; confirmation unknown')")
         browser.close()
