@@ -1,0 +1,5 @@
+.job-refresh { padding: 16px 0 20px; }
+.job-refresh .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.job-refresh p { margin: 12px 0 0; line-height: 1.6; overflow-wrap: anywhere; }
+.job-refresh a { max-width: 100%; }
+.job-refresh [hidden] { display: none !important; }
