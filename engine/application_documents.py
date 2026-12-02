@@ -5,6 +5,7 @@ import json
 import os
 import re
 import uuid
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from pypdf import PdfReader
 from engine.events import EventLog
 from engine.job_evidence import role_sections
 from engine.job_identity import canonical_url
+from engine.profile_records import validate_history
 
 KINDS = {'name', 'contact', 'education', 'experience', 'internship', 'project', 'skill', 'note'}
 VARIANTS = ('resume', 'cover_letter')
@@ -89,7 +91,9 @@ def digest(value):
 
 
 def profile_digest(profile):
-    return digest({key: profile.get(key, {}) for key in ('personal', 'socials', 'education', 'skills_and_experience')})
+    keys=['personal','socials','education','skills_and_experience']
+    if 'application_history' in profile:keys.append('application_history')
+    return digest({key: profile.get(key, {}) for key in keys})
 
 
 def text(value, maximum=2000):
@@ -108,6 +112,7 @@ class ApplicationDocuments:
             connection.executescript('''
                 CREATE TABLE IF NOT EXISTS document_inventory (revision INTEGER PRIMARY KEY, data TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS document_drafts (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS document_application_bindings (id TEXT PRIMARY KEY, data TEXT NOT NULL);
             ''')
 
     def inventory(self):
@@ -149,6 +154,19 @@ class ApplicationDocuments:
             add('internship.months', 'internship', 'Internship experience', 'At least '+str(experience['internship_months_minimum'])+' months of internship experience, separate from full-time employment')
         for skill in experience.get('skills', [])[:60]:
             add('skill.'+str(skill), 'skill', 'Skill', skill)
+        history=validate_history(profile.get('application_history',{}))
+        for record in history['employment']:
+            if not record['confirmed']:continue
+            internship=record.get('employment_type')=='internship'
+            value=record['title']+' at '+record['company']
+            if record.get('employment_type'):value+=' ('+record['employment_type'].replace('_',' ')+')'
+            dates=' – '.join(item for item in (record.get('start_month'),record.get('end_month') or ('present' if record.get('current') else None)) if item)
+            if dates:value+=' · '+dates
+            if record.get('description'):value+='. '+record['description']
+            add('history.employment.'+record['id'],'internship' if internship else 'experience','Confirmed work history',value)
+        for record in history['education']:
+            if record['confirmed']:
+                add('history.education.'+record['id'],'education','Confirmed education history',', '.join(record[key] for key in ('degree','field_of_study','institution') if record.get(key)))
         existing = {fact['id']: fact for fact in inventory['facts']}
         for fact in proposed:
             old = existing.get(fact['id'])
@@ -423,17 +441,67 @@ class ApplicationDocuments:
                     files={variant: {key: draft['artifacts'][variant][key] for key in ('filename', 'sha256', 'bytes')} for variant in VARIANTS})
 
     def approval_check(self, approval_id, variant, job_url, sha256, filename):
-        with self.store.connect() as connection:
-            row = connection.execute("SELECT data FROM document_drafts WHERE json_extract(data,'$.approval_id')=?", (approval_id,)).fetchone()
-        if not row:
-            return dict(valid=False, message='Unknown approval; approve the documents in the local dashboard')
-        draft = json.loads(row[0])
         try:
-            if canonical_url(job_url) != draft['job']['url']:
-                raise ValueError('Application URL differs from the approved job; no cross-job attachment')
+            draft=self.approval_document(approval_id,job_url)
             _, metadata = self.file(draft['id'], variant, approved=True)
             if metadata['sha256'] != sha256 or metadata['filename'] != filename:
                 raise ValueError('PDF does not match the approved artifact')
         except (ValueError, OSError):
             return dict(valid=False, message='Job, facts or PDF changed; approval is invalid. Prepare and approve current documents.')
         return dict(valid=True, approval_id=approval_id, variant=variant, job_url=job_url, sha256=sha256, filename=filename)
+
+    def application_url(self,value):
+        from engine.field_learning import scopes
+        scopes(value)
+        return canonical_url(value)
+
+    def approval_document(self,approval_id,form_url):
+        url=self.application_url(form_url)
+        with self.store.connect() as connection:
+            row=connection.execute("SELECT data FROM document_drafts WHERE json_extract(data,'$.approval_id')=?",(approval_id,)).fetchone()
+            binding=connection.execute('SELECT data FROM document_application_bindings WHERE id=?',(approval_id,)).fetchone()
+        if row:
+            draft=json.loads(row[0])
+            if url!=draft['job']['url']:raise ValueError('Application differs from the approved job; explicit same-job binding is required')
+        elif binding:
+            binding=json.loads(binding[0]);draft=self.get(binding['draft_id'])
+            if binding['expires']<=time.time() or binding['form_url']!=url or binding['revision']!=draft['revision'] or binding['base_approval_id']!=draft.get('approval_id'):
+                raise ValueError('Application binding expired or changed; review the current job again')
+        else:raise ValueError('Unknown document approval')
+        if draft['status']!='approved':raise ValueError('Document approval was revoked or is unavailable')
+        self.current(draft)
+        return draft
+
+    def for_application(self,form_url):
+        url=self.application_url(form_url);output=[];stale=0
+        for item in self.listing():
+            if item['status']!='approved':continue
+            try:
+                draft=self.get(item['id']);receipt=self.receipt(draft['id'])
+            except (ValueError,OSError):stale+=1;continue
+            bound=False
+            if url!=draft['job']['url']:
+                with self.store.connect() as connection:
+                    row=connection.execute("SELECT id,data FROM document_application_bindings WHERE json_extract(data,'$.draft_id')=? AND json_extract(data,'$.form_url')=? AND json_extract(data,'$.expires')>? ORDER BY rowid DESC LIMIT 1",(draft['id'],url,time.time())).fetchone()
+                if row:
+                    try:self.approval_document(row[0],url);receipt={**receipt,'approval_id':row[0],'job_url':url};bound=True
+                    except ValueError:pass
+            needs_binding=url!=draft['job']['url'] and not bound
+            output.append(dict(draft_id=draft['id'],company=draft['job']['company'],title=draft['job']['title'],source_url=draft['job']['url'],needs_binding=needs_binding,binding='candidate_confirmed' if bound else 'exact_url' if not needs_binding else None,receipt=None if needs_binding else receipt))
+        return dict(documents=output,stale_approvals=stale,note='Only approved, current PDFs are available. Different application URLs require explicit same-company/same-job confirmation; nothing uploaded.')
+
+    def bind_application(self,draft_id,form_url,approved):
+        if approved is not True:raise ValueError('Confirm that this employer form is for this exact company and role before binding documents')
+        url=self.application_url(form_url);draft=self.get(draft_id);receipt=self.receipt(draft_id)
+        identifier='bound-'+uuid.uuid4().hex;expires=time.time()+7200
+        binding=dict(draft_id=draft_id,revision=draft['revision'],base_approval_id=draft['approval_id'],form_url=url,expires=expires)
+        with self.store.connect() as connection:
+            connection.execute("DELETE FROM document_application_bindings WHERE json_extract(data,'$.expires')<?",(time.time(),))
+            connection.execute('INSERT INTO document_application_bindings VALUES (?,?)',(identifier,json.dumps(binding)))
+        return dict(receipt={**receipt,'approval_id':identifier,'job_url':url},source_url=draft['job']['url'],company=draft['job']['company'],title=draft['job']['title'],expires_at=expires,note='Candidate-confirmed URL binding, not independent proof of employer ownership. PDF upload still requires explicit approval.')
+
+    def approved_download(self,approval_id,form_url,variant):
+        draft=self.approval_document(approval_id,form_url)
+        content,metadata=self.file(draft['id'],variant,approved=True)
+        if len(content)>10*1024*1024:raise ValueError('Approved PDF exceeds the extension file-size limit')
+        return content,metadata

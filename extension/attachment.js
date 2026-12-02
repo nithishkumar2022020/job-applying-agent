@@ -1,5 +1,6 @@
 (() => {
-  if(globalThis.RoleAtlasAttachment?.api_version===1)return;
+  if(globalThis.RoleAtlasAttachment?.api_version===2)return;
+  globalThis.RoleAtlasAttachment?.cancel?.();
   let inventory=[], plan=null, timer=null, generation=0;
   const handoff=message=>({status:'handoff',message:message+' Attach manually; nothing is marked submitted.'});
   const cancelFinal=()=>globalThis.RoleAtlasSubmission?.cancel();
@@ -20,8 +21,12 @@
     const text=(document.body?.innerText||'').toLowerCase();
     if(/verify (?:that )?you are (?:a )?human|unusual traffic|access denied|too many requests|rate.?limit|checking your browser|captcha|security (?:check|challenge)|\b(?:sign in|log in) (?:to|before) (?:continue|apply|submit)\b/.test(text)||
       document.querySelector('input[type="password"],[name="g-recaptcha-response"],[name="h-captcha-response"],[name="cf-turnstile-response"],.g-recaptcha,.h-captcha,.cf-turnstile'))return 'Login, challenge or rate limit detected; no bypass.';
-    if(document.querySelector('iframe,frame')||[...document.querySelectorAll('*')].some(node=>node.shadowRoot))return 'Frames and shadow DOM are unsupported.';
     return null;
+  }
+  function rendered(element){
+    const rect=element.getBoundingClientRect();if(rect.width<2||rect.height<2||!element.getClientRects().length)return false;
+    for(let parent=element;parent;parent=parent.parentElement){const style=getComputedStyle(parent);if(parent.hidden||parent.inert||parent.getAttribute('aria-hidden')==='true'||style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0||style.pointerEvents==='none')return false;}
+    return true;
   }
   function label(field){
     const linked=(field.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean).map(id=>document.getElementById(id)?.textContent||'').join(' ').trim();
@@ -29,16 +34,20 @@
   }
   function usable(field){
     if(!(field instanceof HTMLInputElement)||field.type!=='file'||!field.isConnected||field.getRootNode()!==document||field.multiple||field.webkitdirectory||field.hasAttribute('role')||!label(field)||field.files.length||field.value||field.disabled||field.matches(':disabled')||field.closest('[disabled],[aria-disabled="true"],[inert]'))return false;
-    const rect=field.getBoundingClientRect();
-    if(rect.width<2||rect.height<2||!field.getClientRects().length)return false;
+    if(field.id&&[...document.querySelectorAll('[id]')].filter(node=>node.id===field.id).length!==1)return false;
+    if(field.hidden||field.closest('[hidden],[aria-hidden="true"]'))return false;
+    const container=field.form||field.closest('[role="form"]');
+    if(container&&(container.querySelector('iframe,frame')||[...container.querySelectorAll('*')].some(node=>node.shadowRoot)))return false;
     for(let parent=field;parent;parent=parent.parentElement){
-      const style=getComputedStyle(parent);
-      if(parent.hidden||parent.inert||parent.getAttribute('aria-hidden')==='true'||style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0||style.pointerEvents==='none'||parent.localName.includes('-'))return false;
+      if(parent.localName.includes('-'))return false;
     }
+    const pdfLabel=/\b(?:resume|cv|curriculum vitae|cover[ -]?letter)\b/i;
+    const linked=container&&rendered(container)&&pdfLabel.test(label(field))&&[...field.labels||[]].some(node=>node.control===field&&rendered(node)&&pdfLabel.test(node.textContent)&&node.querySelectorAll('input[type="file"]').length<=1);
+    if(!rendered(field)&&!linked)return false;
     const accept=field.accept.toLowerCase().split(',').map(value=>value.trim()).filter(Boolean);
     return !accept.length||accept.some(value=>['.pdf','application/pdf','application/*','*/*'].includes(value));
   }
-  function signature(field){return JSON.stringify([field.outerHTML,label(field),field.form?.outerHTML,field.form?.action]);}
+  function signature(field){return JSON.stringify([field.outerHTML,label(field),(field.form||field.closest('[role="form"]'))?.outerHTML,field.form?.action,rendered(field)?'native':'linked_native',[...field.labels||[]].map(node=>node.outerHTML)]);}
   async function validate(request){
     const receipt=request?.receipt;
     if(receipt?.schema_version!==1||typeof receipt.approval_id!=='string'||!receipt.approval_id.trim()||receipt.approval_id.length>300||typeof receipt.job_url!=='string'||jobUrl(receipt.job_url)!==jobUrl(location.href))throw new Error('Receipt or canonical job URL does not match.');
@@ -59,7 +68,8 @@
     cancel();inventory=[];
     const issue=blocked();if(issue)return handoff(issue);
     inventory=[...document.querySelectorAll('input[type="file"]')].filter(usable).map(field=>({field,id:crypto.randomUUID(),signature:signature(field)}));
-    return {status:'fields',fields:inventory.map(({field,id})=>({id,label:label(field)})),message:'Choose one labelled empty native PDF field. Custom or occupied uploads require manual handling.'};
+    if(!inventory.length)return handoff('No supported empty native PDF field with a visible control/label was found.');
+    return {status:'fields',fields:inventory.map(({field,id})=>({id,label:label(field),adapter:rendered(field)?'native_file':'linked_native_file'})),message:'Choose one empty native PDF field, visible directly or linked to a visible resume/cover-letter label. Custom or occupied uploads require manual handling.'};
   }
   async function preview(request){
     cancel();const expected=generation;
@@ -94,5 +104,5 @@
     }catch{return handoff('Native upload failed; review the employer page before any manual action.');}
     finally{cancelFinal();}
   }
-  globalThis.RoleAtlasAttachment={api_version:1,scan,preview,attach,cancel};
+  globalThis.RoleAtlasAttachment={api_version:2,scan,preview,attach,cancel};
 })();

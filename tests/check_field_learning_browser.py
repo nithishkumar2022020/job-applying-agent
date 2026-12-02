@@ -69,10 +69,11 @@ def main():
                     route.fulfill(status=response.status_code,body=response.content,content_type='application/json',headers=headers)
                 else:
                     name=request.url.rsplit('/',1)[-1]
-                    if name in ('popup.html','popup.css','popup.js','rules.js','profile-sync.js','field-learning.js','automatic-sites.js'):route.fulfill(path=BASE/'extension'/name)
+                    if name in ('popup.html','popup.css','popup.js','popup-layout.js','rules.js','profile-sync.js','field-learning.js','automatic-sites.js'):route.fulfill(path=BASE/'extension'/name)
                     else:route.fulfill(status=204)
             popup.route('**/*',route);popup.goto('https://extension-fixture.invalid/popup.html')
             popup.wait_for_function('!document.getElementById("preview").disabled');popup.click('#preview')
+            popup.locator('#optional-questions').evaluate('node=>node.open=true')
             button=popup.get_by_role('button',name='Save missing detail to my website profile');button.wait_for()
             box=button.locator('..');box.locator('input[type=text]').fill('Fixture University')
             button.click();assert not profile['education'].get('institution')

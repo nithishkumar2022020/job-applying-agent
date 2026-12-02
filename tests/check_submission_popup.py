@@ -14,7 +14,7 @@ def main():
     with sync_playwright() as runner:
         browser = runner.chromium.launch(headless=True, **({'executable_path': args.executable} if args.executable else {}))
         page = browser.new_page()
-        page.route('**/*', lambda route: route.fulfill(path=BASE / 'extension' / route.request.url.rsplit('/', 1)[-1]) if route.request.url.rsplit('/', 1)[-1] in ('popup.html', 'popup.js', 'popup.css', 'rules.js') else route.fulfill(status=204))
+        page.route('**/*', lambda route: route.fulfill(path=BASE / 'extension' / route.request.url.rsplit('/', 1)[-1]) if route.request.url.rsplit('/', 1)[-1] in ('popup.html', 'popup.js', 'popup-layout.js', 'popup.css', 'rules.js') else route.fulfill(status=204))
         page.add_init_script('''
           window.submitCalls=[];window.activeUrl='https://careers.example.invalid/application';window.sessionData=JSON.parse(localStorage.getItem('mockSession')||'{}');
           window.chrome={runtime:{id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',getManifest:()=>({version:'0.3.0'})},
@@ -31,7 +31,7 @@ def main():
             }}};
         ''')
         errors = []
-        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.on('pageerror', lambda error: errors.append(error.stack or str(error)))
         page.goto('https://extension-fixture.invalid/popup.html')
         page.locator('summary').filter(has_text='Final submission').click()
         assert page.locator('#submission-send').is_disabled()
@@ -79,6 +79,7 @@ def main():
         page.evaluate("recordObservation({url:'https://careers.example.invalid/application'},'fields_filled_unconfirmed')")
         assert page.evaluate('observationCalls.length') == 0
         page.evaluate("chrome.permissions.request=async()=>true")
+        page.locator('#assistant-settings').evaluate('node=>node.open=true')
         page.locator('#workspace-activity').evaluate("control=>control.closest('details').open=true")
         page.locator('#workspace-activity').check()
         page.wait_for_function("document.getElementById('workspace-activity-status').textContent.startsWith('On for')")

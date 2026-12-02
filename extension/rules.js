@@ -40,7 +40,7 @@
   };
   function normalize(value) {
     return String(value || '').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/([A-Za-z])(\d)/g,'$1 $2').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
-      .replace(/e[-_ ]?mail/g,'email').replace(/linked in/g,'linkedin').replace(/\bfulltime\b/g,'full time').replace(/&/g,' and ').replace(/[_*:\-?()[\]/.,]/g,' ')
+      .replace(/e[-_ ]?mail/g,'email').replace(/linked in/g,'linkedin').replace(/git hub/g,'github').replace(/\bfulltime\b/g,'full time').replace(/&/g,' and ').replace(/[_*:\-?()[\]/.,]/g,' ')
       .replace(/\b(optional|required|mandatory)\b/g,' ').replace(/\s+/g,' ').trim();
   }
   function blockedReason(field) {
@@ -60,6 +60,35 @@
     if(/^(?:(?:total|overall) )?(?:full time experience(?: in)? (?:years?|yrs?|months?)|(?:years?|yrs?|months?) of full time experience)$/.test(scope))return /\bmonths?\b/.test(scope)?'full_time_months':'full_time_years';
     return null;
   }
+  function validateRecords(value) {
+    if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!['employment','education'].includes(key)))throw Error('Invalid application history');
+    const result={};
+    for(const kind of ['employment','education']){
+      const records=value[kind]||[],ids=new Set();
+      if(!Array.isArray(records)||records.length>20)throw Error('Too many history entries');
+      result[kind]=records.map(record=>{
+        const names=kind==='employment'?['company','title','location','city','state','country','description']:['institution','degree','field_of_study','location'];
+        const allowed=['id','confirmed','start_month','end_month',...names,...(kind==='employment'?['current','employment_type']:['gpa','gpa_scale'])];
+        if(!record||typeof record!=='object'||Array.isArray(record)||Object.keys(record).some(key=>!allowed.includes(key))||typeof record.id!=='string'||!/^[-A-Za-z0-9_]{1,80}$/.test(record.id)||ids.has(record.id)||record.confirmed!==undefined&&typeof record.confirmed!=='boolean')throw Error('Invalid history identity or confirmation');
+        ids.add(record.id);const entry={id:record.id,confirmed:record.confirmed===true};
+        for(const name of names){const item=record[name]??'';if(typeof item!=='string'||item.length>(name==='description'?2000:300)||/[\x00-\x08\x0b-\x1f\x7f]/.test(item))throw Error('Invalid history text');if(item.trim())entry[name]=item.trim();}
+        for(const name of ['start_month','end_month']){const item=record[name]??'';if(typeof item!=='string'||item&&!/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(item))throw Error('Invalid history month');if(item)entry[name]=item;}
+        if(entry.start_month&&entry.end_month&&entry.end_month<entry.start_month)throw Error('History dates are reversed');
+        if(kind==='employment'){
+          if(record.current!==undefined&&typeof record.current!=='boolean'||!['','full_time','internship','part_time','contract'].includes(record.employment_type??''))throw Error('Invalid history work type/status');
+          entry.current=record.current===true;entry.employment_type=record.employment_type??'';
+          if(entry.current&&entry.end_month)throw Error('Current role has an end month');
+          if(entry.confirmed&&(!entry.company||!entry.title))throw Error('Confirmed work needs company and title');
+        }else{
+          for(const name of ['gpa','gpa_scale'])if(record[name]!==undefined&&record[name]!==null){if(typeof record[name]!=='number'||!Number.isFinite(record[name])||record[name]<0||name==='gpa_scale'&&record[name]===0)throw Error('Invalid history grading');entry[name]=record[name];}
+          if(entry.gpa!==undefined&&entry.gpa_scale!==undefined&&entry.gpa>entry.gpa_scale)throw Error('History grade exceeds scale');
+          if(entry.confirmed&&(!entry.institution||!entry.degree))throw Error('Confirmed education needs school and degree');
+        }
+        return entry;
+      });
+    }
+    return result;
+  }
   function validateProfile(value) {
     if(value?.schema_version!==1||!value.fields||typeof value.fields!=='object'||Array.isArray(value.fields))throw new Error('Import a profile exported by the local dashboard.');
     const fields={};
@@ -77,12 +106,15 @@
     if(fields.full_time_years===undefined&&fields.full_time_months!==undefined)fields.full_time_years=String(Number(fields.full_time_months)/12);
     const digits=(fields.phone||'').replace(/\D/g,''), prefix=(fields.phone_country_code||'').replace(/\D/g,'');
     if(!fields.national_phone&&prefix&&digits.startsWith(prefix)&&digits.length>prefix.length+6)fields.national_phone=digits.slice(prefix.length);
-    if(!Object.keys(fields).length)throw new Error('Profile has no known fields to fill.');
-    return {schema_version:1,fields};
+    const records=value.records!==undefined?validateRecords(value.records):undefined;
+    if(!Object.keys(fields).length&&!Object.values(records||{}).some(entries=>entries.some(entry=>entry.confirmed)))throw new Error('Profile has no known fields to fill.');
+    return {schema_version:1,fields,...(records?{records}:{})};
   }
   function matchField(field) {
     const blocked=blockedReason(field);
     if(blocked)return {key:null,confidence:0,reason:blocked,blocked:true};
+    const linkLabel=String(field.label||field.ariaLabel||field.labelledBy||'');
+    if((/\//.test(linkLabel)||/\bor\b/i.test(linkLabel))&&/^(?:github (?:or )?portfolio|portfolio (?:or )?github)(?: url| link| profile)?$/.test(normalize(linkLabel)))return {key:'portfolio',alternatives:['github'],confidence:1,reason:'This field explicitly accepts either your saved portfolio or GitHub URL'};
     const label=normalize(field.label), context=normalize(field.context);
     const human=[label,normalize(field.ariaLabel),normalize(field.labelledBy),normalize(field.placeholder)].filter(Boolean);
     const signals=human.concat(normalize(field.name),normalize(field.id)), all=signals.join(' ');

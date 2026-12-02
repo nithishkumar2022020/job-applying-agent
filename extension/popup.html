@@ -1,16 +1,20 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Review & Fill</title><link rel="stylesheet" href="popup.css"></head><body>
-<header class="extension-brand"><img src="icons/icon-48.png" width="40" height="40" alt=""><div><span class="brand-name">RoleAtlas</span><h1>Review &amp; Fill</h1></div></header><p>Supervised applications. Every fill and final submission needs separate approval. No blocker bypass.</p>
+<header class="extension-brand"><img src="icons/icon-48.png" width="40" height="40" alt=""><div><span class="brand-name">RoleAtlas</span><h1>Application assistant</h1></div></header>
+<p class="intro">Known details first. Missing answers next. Submission stays your decision.</p>
+<p id="detected-role" class="site-context">Detecting this page…</p>
+<details id="settings"><summary>Settings &amp; connection</summary>
 <p id="version"></p><details><summary>Updating this extension</summary><p>For personal development, load the repository's extension folder once. After trusted local changes or a reviewed Git update, reload from chrome://extensions or edge://extensions and refresh the employer tab. ZIP copies do not update with the repository. This extension never downloads or executes remote code.</p></details>
 <details><summary>Optional local application activity</summary><label><input id="workspace-activity" type="checkbox">Save unconfirmed action reports to an existing local application workspace. Only job URL, action, random event ID and optional document approval ID are sent—never answers or PDF bytes.</label><p id="workspace-activity-status" role="status">Off. These reports never confirm a submitted application or complete your review checklist.</p></details>
 <p id="extension-id"></p>
-<details><summary>Automatic application-form assistant</summary><p>Enable once per employer site. Only visible top-level application forms are detected. The assistant tries to open automatically, with an on-page prompt when blocked. No automatic filling or submission.</p><button id="auto-enable">Enable automatic assistant on this site</button><button id="auto-disable">Disable on this site</button><p id="auto-status" role="status">Off until you explicitly grant this site's access.</p></details>
+<details><summary>Website access &amp; automatic filling</summary><p>This version requests access to HTTPS websites to detect careers pages and forms. Your browser must actually grant access; updating files alone does not grant it. Reload the extension and accept its permission notice or use browser Site access settings. No login, CAPTCHA or final submission is automated.</p><label><input id="known-first" type="checkbox" checked>Fill empty, high-confidence saved contact/profile fields first on detected application forms. Employer answers, sensitive decisions, uncertain matches and generated answers stay untouched. Employers may autosave values.</label><button id="auto-enable">Enable on this site</button><button id="auto-disable">Pause on this site</button><p id="auto-status" role="status">Checking browser access…</p></details>
 <section><h2>Automatic website profile sync</h2><p>Connect once: local RoleAtlas → Apply assistant → Connect extension. After that, saving your website profile is enough. No exports needed.</p><label>One-time connection code<input id="sync-code" type="password" autocomplete="off"></label><button id="sync-connect">Connect once</button><button id="sync-disconnect">Disconnect</button><p id="sync-status" role="status">Not connected. Profile values stay local; no AI is needed.</p></section>
 <details><summary>Offline JSON import (optional fallback)</summary><label>Import a private profile<input id="import" type="file" accept="application/json,.json"></label></details>
+</details>
 <p id="profile">Connect once to load your latest website profile automatically.</p>
-<button id="forget">Forget profile</button><button id="preview" disabled>Scan form fields</button>
+<button id="forget" class="secondary">Clear session profile</button><button id="preview" disabled>Scan remaining fields</button>
 <p id="status" role="status">Open a trusted HTTPS application form. Field matching runs locally from labels, accessibility hints, names and section context—not a fixed website template.</p>
 <section><h2>Questions for you</h2><label><input id="learning-enable" type="checkbox" checked>Ask about unresolved fields and remember only what I explicitly approve. Field labels go only to my paired local backend, never a hosted model.</label><p id="learning-status" role="status">Scan a form to find missing information. Unsupported or sensitive fields need manual review.</p><div id="learning-questions"></div></section>
-<div id="fields"></div><div id="manual"></div>
+<details id="review-fields"><summary>Review remaining matches &amp; manual controls</summary><div id="fields"></div><div id="manual"></div></details>
 <details id="ai-panel"><summary>Optional AI mapping assistant</summary>
 <p>Ask your configured AI provider (Gemini by default) for key-only mapping suggestions. Credentials stay in the local backend. No automatic filling or submission.</p>
 <p>The automatic profile connection also authorises local PDF approval checks and optional activity reports. AI additionally needs an explicitly enabled provider; no model credentials belong in this extension.</p>
@@ -23,16 +27,18 @@
 <button id="fill" disabled>Fill approved fields only</button><button id="stop">Stop filling</button>
 <p>Filling never clicks Apply, Next or Submit. Passwords, salary guesses, screening essays, demographics and consent stay manual. CAPTCHA/login requires your action.</p>
 <details id="attachment-panel"><summary>Attach approved resume or cover-letter PDF</summary>
-<p>Choose one per-job PDF and its approval-receipt JSON exported by the dashboard. Only resume and cover_letter variants are supported. Files stay in memory, not extension storage.</p>
+<p>Load approved website PDFs directly using the controls above. Resume and cover-letter files stay in memory, not extension storage. Uploading and final submission require separate approval.</p>
+<details id="attachment-offline"><summary>Offline file fallback</summary>
 <label>Approved PDF<input id="attachment-pdf" type="file" accept="application/pdf,.pdf"></label>
 <label>Approval receipt JSON<input id="attachment-receipt" type="file" accept="application/json,.json"></label>
+</details>
 <button id="attachment-scan">Scan native upload fields</button>
 <label>Employer upload field<select id="attachment-field" aria-label="Employer native PDF upload field"><option value="">Scan and choose a labelled empty field</option></select></label>
 <button id="attachment-preview">Preview PDF attachment</button>
 <p id="attachment-status" role="status">Preview expires after two minutes. Hidden, custom, framed and occupied uploads require manual handling.</p>
 <label class="consent"><input id="attachment-approve" type="checkbox" disabled>I checked this exact job, PDF and upload field. I approve attaching this file; the employer may upload or autosave it immediately, before submission.</label>
 <button id="attachment-send" disabled>Attach approved PDF only</button><button id="attachment-cancel">Cancel attachment approval</button>
-<p>Attachment requires local backend approval, not Gemini or any AI provider. The optional localhost permission is requested only when you click Attach. Configure this installed extension ID (shown above) as ROLEATLAS_AGENT_EXTENSION_ID in the backend and restart it. A denied or unavailable approval check requires manual handoff, never an automatic attachment. Only approval ID, variant, job URL, hash and filename are checked; no PDF bytes or profile values are sent.</p>
+<p>Connect this extension to the local website in Settings. Approval checks need no Gemini/model key. A denied or unavailable check causes a manual handoff, never an automatic retry. Checks send only approval metadata; approved PDF bytes are delivered privately from your laptop and reach the employer only after upload approval.</p>
 </details>
 <details><summary>Final submission — separate approval</summary>
 <p>Review every answer, document and consent on the employer page first. Only a single, clearly labelled final application button in a supported native form can be clicked. Other sites require manual submission.</p>
@@ -44,4 +50,4 @@
 <button id="submission-cancel">Cancel submission approval</button>
 <p>Approval expires in 60 seconds and changes to the page invalidate it. An attempted click is not proof of submission. Check the employer's confirmation yourself; no retries or automatic follow-ups.</p>
 </details>
-<script src="rules.js"></script><script src="profile-sync.js"></script><script src="popup.js"></script><script src="automatic-sites.js"></script><script src="field-learning.js"></script></body></html>
+<script src="rules.js"></script><script src="profile-sync.js"></script><script src="popup-layout.js"></script><script src="popup.js"></script><script src="automatic-sites.js"></script><script src="field-learning.js"></script><script src="answer-drafts.js"></script><script src="wizard-assistant.js"></script><script src="document-sync.js"></script></body></html>

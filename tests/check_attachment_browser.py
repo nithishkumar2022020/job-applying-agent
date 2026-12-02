@@ -94,8 +94,8 @@ def main():
             "history.replaceState({},'', '?different-job')",
             "document.getElementById('resume').disabled=true",
             "document.getElementById('resume').style.display='none'",
-            "document.body.appendChild(document.createElement('iframe'))",
-            "document.body.appendChild(document.createElement('div')).attachShadow({mode:'open'})",
+            "document.querySelector('form').appendChild(document.createElement('iframe'))",
+            "document.querySelector('form').appendChild(document.createElement('div')).attachShadow({mode:'open'})",
         ]:
             plan = preview(load())
             page.evaluate(mutation)
@@ -149,6 +149,15 @@ def main():
             scan = load(FORM.replace('id="resume" type="file" accept=".pdf"', f'id="resume" type="file" {attribute}'))
             assert [field['label'] for field in scan['fields']] == ['Cover letter PDF']
             checks += 1
+        for setup in ["document.getElementById('resume').style.display='none'", "document.body.appendChild(document.createElement('iframe'))", "document.body.appendChild(document.createElement('div')).attachShadow({mode:'open'})"]:
+            scan=load(setup=setup);plan=preview(scan)
+            assert plan['status']=='preview',plan
+            assert attach(plan)['status']=='attached_unconfirmed'
+            assert page.locator('#resume').evaluate('field=>field.files[0].name')=='resume.pdf'
+            assert page.evaluate('[window.clicks,window.submissions]')==[0,0]
+            checks+=1
+        scan=load(setup="document.getElementById('resume').style.display='none';document.getElementById('resume').closest('label').style.display='none'")
+        assert [field['label'] for field in scan['fields']]==['Cover letter PDF'];checks+=1
         load()
         page.goto('about:blank')
         page.set_content(FORM)
@@ -223,7 +232,7 @@ def main():
         errors = []
         popup.on('pageerror', lambda error: errors.append(str(error)))
         popup.goto('https://extension-fixture.invalid/popup.html')
-        popup.locator('#attachment-panel summary').click()
+        popup.locator('#attachment-panel > summary').click()
 
         def popup_preview(content=PDF, receipt=RECEIPT):
             popup.locator('#attachment-pdf').set_input_files({'name': 'resume.pdf', 'mimeType': 'application/pdf', 'buffer': content})

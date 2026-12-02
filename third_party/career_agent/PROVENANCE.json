@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/koteshrv/career-agent",
+  "commit": "1d5f668f2465a46534deb952a9ae9613b9f58cc3",
+  "archive": "upstream-source.tar.gz",
+  "sha256": "c7c11db7e7779a245b69d9bc19501cc4e3504244bf58fce2ec6779b6eb20769d",
+  "licences": {"seeder": "AGPL-3.0", "extension": "MIT", "bridge": "MIT", "top_level": "MIT"},
+  "contents": ["seeder/sources", "seeder/config", "four original provider catalogues", "extension/src", "extension/tests", "bridge", "licence files"],
+  "policy": "Pinned original source is retained intact. RoleAtlas adapters are separate. Catalogue inclusion is not verification, relevance or activation. No browser/stealth, arbitrary parser command, automatic sending or model call is enabled by extraction."
+}

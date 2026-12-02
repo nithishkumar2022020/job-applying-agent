@@ -1,5 +1,5 @@
 (() => {
-  if(globalThis.WranglerApply?.api_version===6)return;
+  if(globalThis.WranglerApply?.api_version===8)return;
   globalThis.WranglerApply?.cancel?.();
   let plan=null, cancelled=false, busy=false;
   const visible=element=>{
@@ -59,13 +59,92 @@
     if(element.tagName==='BUTTON'&&element.type==='button'&&element.getAttribute('aria-haspopup')==='listbox'&&(element.getAttribute('aria-controls')||element.getAttribute('aria-owns')))return 'dropdown';
     if(element.tagName==='SELECT'&&!element.multiple)return 'select';
     if(element.tagName==='TEXTAREA')return 'textarea';
-    if(element.tagName==='INPUT'&&['text','email','tel','url','number','search','date'].includes(element.type)){
+    if(element.tagName==='INPUT'&&['text','email','tel','url','number','search','date','month'].includes(element.type)){
       const role=element.getAttribute('role');
       return role==='combobox'?'combobox':!role||role==='textbox'?'input':null;
     }
     return null;
   }
+  function historyScope(element){
+    for(let root=element.parentElement;root&&root!==document.body;root=root.parentElement){
+      const attribute=root.getAttribute('data-automation-id')||'';
+      const heading=root.querySelector(':scope>legend,:scope>h2,:scope>h3,:scope>h4,:scope>[data-automation-id="sectionTitle"]')?.textContent.trim()||root.getAttribute('aria-label')||'';
+      const match=attribute.match(/^(workExperience|education)[-_](\d+)$/i)||heading.match(/^(work experience|employment|education)(?: history)?\s*(\d+)$/i);
+      if(match)return {root,kind:/education/i.test(match[1])?'education':'employment',index:Number(match[2])};
+    }
+    return null;
+  }
+  function historyGroups(){
+    const groups=new Map();
+    for(const element of [...document.querySelectorAll('input,textarea,select,button[aria-haspopup="listbox"]')].slice(0,300)){
+      const scope=historyScope(element);if(scope)groups.set(scope.root,scope);
+    }
+    return [...groups.values()];
+  }
+  function recordCoverage(profile){
+    const groups=historyGroups().filter(group=>visible(group.root)),result=[];
+    for(const kind of ['employment','education']){
+      const present=groups.filter(group=>group.kind===kind).map(group=>group.index);
+      const addVisible=[...document.querySelectorAll('button')].some(button=>visible(button)&&new RegExp(kind==='employment'?'^add (?:work )?experience$':'^add education$','i').test(button.textContent.trim()));
+      if(!present.length&&!addVisible)continue;
+      const expected=(profile.records?.[kind]||[]).map((record,index)=>record.confirmed?index+1:null).filter(index=>index!==null);
+      const missing=expected.filter(index=>!present.includes(index));
+      result.push({kind,rendered_indices:present,missing_indices:missing});
+    }
+    return result;
+  }
+  function historyIdentityMismatch(scope,record,ignore=null){
+    const aliases=scope.kind==='employment'?{company:['company','company name','employer','employer name'],title:['job title','position','position title','role']}:{institution:['school','school name','university','institution','college','school or university'],degree:['degree','degree received','qualification'],field_of_study:['field of study','major','discipline','specialization']};
+    for(const control of scope.root.querySelectorAll('input,select,textarea')){
+      if(control===ignore||!control.value||!visible(control)||control.disabled)continue;
+      const label=ApplyRules.normalize(title(describe(control))),key=Object.keys(aliases).find(name=>aliases[name].includes(label));
+      if(!key||!record[key])continue;
+      if(control.tagName==='SELECT'){
+        const chosen=ApplyRules.optionMatch(key,record[key],options(control));
+        if(!empty(control)&&(!chosen||chosen.value!==control.value))return true;
+      }else if(ApplyRules.normalize(control.value)!==ApplyRules.normalize(record[key]))return true;
+    }
+    return false;
+  }
+  function historyProposal(field,scope,profile,groups){
+    const entries=profile.records?.[scope.kind]||[],record=entries[scope.index-1];
+    if(scope.index<1||groups.filter(group=>group.kind===scope.kind&&group.index===scope.index).length!==1)return {reason:'History section numbering is ambiguous; choose the record manually'};
+    if(!record?.confirmed)return {reason:'No confirmed '+scope.kind+' history entry '+scope.index+'; add/confirm it in your website Profile'};
+    if(historyIdentityMismatch(scope,record))return {reason:'Existing history row identity differs from the saved record; no fields in this row were changed'};
+    const label=ApplyRules.normalize(field.label),element=field.element;
+    const aliases=scope.kind==='employment'?{company:['company','company name','employer','employer name'],title:['job title','position','position title','role'],location:['location','work location'],city:['city'],state:['state','province'],country:['country'],description:['description','job description','responsibilities'],employment_type:['employment type','work type']}:{institution:['school','school name','university','institution','college','school or university'],degree:['degree','degree received','qualification'],field_of_study:['field of study','major','discipline','specialization'],location:['location'],gpa:['gpa','cgpa','grade point average'],gpa_scale:['gpa scale','grading scale']};
+    let property=Object.keys(aliases).find(key=>aliases[key].includes(label)),component=null;
+    const hint=ApplyRules.normalize([label,element.name,element.id,element.getAttribute('aria-label'),element.closest('[data-automation-id="startDate"],[data-automation-id="endDate"]')?.getAttribute('data-automation-id')].join(' '));
+    if(/\b(start|from|begin)\b/.test(hint))property='start_month';
+    if(/\b(end|to|finish)\b/.test(hint))property='end_month';
+    if(['start_month','end_month'].includes(property)){
+      if(element.type==='date')return {reason:'History stores month precision, not an exact day; supply the date explicitly'};
+      component=element.type==='month'?'whole':/\byear\b/.test(hint)?'year':/\bmonth\b/.test(hint)?'month':null;
+      if(!component&&/^MM\/YYYY$/i.test(element.placeholder?.trim()||''))component='month_year_slash';
+      if(!component&&/^YYYY-MM$/i.test(element.placeholder?.trim()||''))component='whole';
+      if(!component)return {reason:'History date format is unconfirmed; month/year components need explicit labels'};
+    }
+    if(!property&&/^(gpa|cgpa)\b/.test(label))property='gpa';
+    let value=record[property];
+    if(value===undefined||value==='')return {reason:'No confirmed value for '+field.label+' in history entry '+scope.index};
+    if(component==='month')value=value.split('-')[1];
+    if(component==='year')value=value.split('-')[0];
+    if(component==='month_year_slash')value=value.slice(5)+'/'+value.slice(0,4);
+    if(property==='employment_type')value={full_time:'Full-time',internship:'Internship',part_time:'Part-time',contract:'Contract'}[value];
+    if(field.adapter==='select'&&component==='month'){
+      const number=Number(value),name=['January','February','March','April','May','June','July','August','September','October','November','December'][number-1];
+      const allowed=new Set([String(number),String(value),name?.toLowerCase(),name?.slice(0,3).toLowerCase()]);
+      const choices=options(element).filter(option=>!option.disabled&&allowed.has(option.text.toLowerCase()));
+      if(choices.length!==1)return {reason:'No unique month option for this history entry'};
+      return {key:'record_value',value:String(value),optionValue:choices[0].value,optionText:choices[0].text,confidence:1,reason:'Confirmed '+scope.kind+' entry '+scope.index+' · '+record.id,review_required:false,source_record:{id:record.id,kind:scope.kind,index:scope.index},record_guard:record};
+    }
+    const key=['degree','institution','field_of_study','gpa','gpa_scale'].includes(property)?property:'record_value';
+    const proposal=prepare(field,key,{fields:{[key]:String(value),...(record.gpa_scale?{gpa_scale:String(record.gpa_scale)}:{})}},{confidence:1,reason:'Confirmed '+scope.kind+' entry '+scope.index+' · '+record.id});
+    if(proposal.key&&['input','textarea','select'].includes(field.adapter))proposal.review_required=false;
+    return {...proposal,source_record:{id:record.id,kind:scope.kind,index:scope.index},record_guard:record};
+  }
   function prepare(field,key,profile,match){
+    if(profile.fields[key]===undefined&&match.alternatives)key=match.alternatives.find(candidate=>profile.fields[candidate]!==undefined)||key;
     const element=field.element, value=profile.fields[key];
     if(value===undefined)return {reason:'No verified profile value for '+ApplyRules.names[key]};
     if(!field.adapter)return {reason:'Upload, checkbox, ambiguous radio group, multiple selection or unsupported custom control; complete manually'};
@@ -101,18 +180,20 @@
     return {key,value:output,confidence:match.confidence,reason:match.reason+(transformation?' · '+transformation:''),review_required:match.confidence<.9||Boolean(transformation)||field.adapter==='combobox'||['gpa','gpa_scale','languages','available_start_date','current_employer','current_job_title'].includes(key)};
   }
   function signature(field){
-    return JSON.stringify([describe(field.element),field.element.getAttribute('aria-controls'),field.element.getAttribute('aria-owns'),field.element.getAttribute('aria-haspopup'),field.adapter==='select'?options(field.element):null,field.adapter==='radio'?RoleAtlasControls.radioGroup(field.element).map(node=>[describe(node),node.outerHTML,node.checked]):null]);
+    const scope=historyScope(field.element);
+    return JSON.stringify([describe(field.element),scope?[scope.kind,scope.index]:null,field.element.getAttribute('aria-controls'),field.element.getAttribute('aria-owns'),field.element.getAttribute('aria-haspopup'),field.adapter==='select'?options(field.element):null,field.adapter==='radio'?RoleAtlasControls.radioGroup(field.element).map(node=>[describe(node),node.outerHTML,node.checked]):null]);
   }
   function fresh(field){
     const element=field.element;
+    if(field.record_guard){const scope=historyScope(element);if(!scope||historyIdentityMismatch(scope,field.record_guard,element))return false;}
     return element.isConnected&&visible(element)&&!unavailable(element)&&signature(field)===field.signature;
   }
   function serialize(){
-    const reasonCode=field=>field.key?'matched':ApplyRules.matchField(field.descriptor).blocked?'needs_user':!field.adapter?'unsupported_control':/No verified profile value/.test(field.reason)?'missing_profile_value':/unique|option|format|range|units|length/.test(field.reason)?'value_mismatch':'unmatched_label';
+    const reasonCode=field=>field.key?'matched':ApplyRules.matchField(field.descriptor).blocked?'needs_user':!field.adapter?'unsupported_control':/No verified profile value/.test(field.reason)?'missing_profile_value':plan.profile.fields[ApplyRules.matchField(field.descriptor).key]!==undefined||/unique|option|format|range|units|length|scale|grading/.test(field.reason)?'value_mismatch':'unmatched_label';
     const report={};for(const field of plan.fields){const code=reasonCode(field);report[code]=(report[code]||0)+1;}
     return {status:'preview',token:plan.token,url:plan.url,title:document.title,platform:globalThis.RoleAtlasControls?.platform(location.href,document)||'custom',report,
-      fields:plan.fields.filter(field=>field.key).map(({element,signature,descriptor,...field})=>field),
-      manual:plan.fields.filter(field=>!field.key).map(field=>({id:field.id,label:field.label,reason:field.reason,canMap:field.canMap,reason_code:reasonCode(field)})),skipped:plan.skipped,
+      fields:plan.fields.filter(field=>field.key).map(({element,signature,descriptor,record_guard,...field})=>({...field,required:element.required===true||element.getAttribute('aria-required')==='true'})),
+      manual:plan.fields.filter(field=>!field.key).map(field=>({id:field.id,label:field.label,required:field.element.required===true||field.element.getAttribute('aria-required')==='true',reason:field.reason,canMap:field.canMap,reason_code:reasonCode(field)})),skipped:plan.skipped,
       message:'Matched labels, accessibility hints, field names and section context to your profile. Review mappings and dropdown choices; uncertain matches are unchecked. No page data is sent to an AI service. Employers may autosave entered values.'};
   }
   function preview(profile){
@@ -120,7 +201,13 @@
     plan=null;
     const issue=blocked();
     if(issue)return {status:'handoff',message:issue,fields:[],manual:[]};
-    const validated=ApplyRules.validateProfile(profile), fields=[], skipped=[];
+    const validated=ApplyRules.validateProfile(profile), fields=[], skipped=[],history=historyGroups();
+    const educationCounts=new Map();
+    for(const element of [...document.querySelectorAll('input,textarea,select')].slice(0,300)){
+      if(historyScope(element)||!visible(element)||unavailable(element))continue;
+      const key=ApplyRules.matchField(describe(element)).key;
+      if(['institution','degree','field_of_study'].includes(key))educationCounts.set(key,(educationCounts.get(key)||0)+1);
+    }
     const grouped=new Set();
     for(const element of [...document.querySelectorAll('input,textarea,select,button[type="button"][aria-haspopup="listbox"]')].slice(0,300)){
       if(grouped.has(element)||!visible(element)||unavailable(element)||['hidden','submit','reset'].includes(element.type)||(element.type==='button'&&element.tagName!=='BUTTON'))continue;
@@ -131,8 +218,10 @@
       if(!['checkbox','radio','file'].includes(element.type)&&!empty(element)){skipped.push({label,reason:'Already filled; not changed'});continue;}
       const field={id:crypto.randomUUID(),label,element,descriptor,adapter:adapter(element)};
       const match=ApplyRules.matchField(descriptor);
-      field.canMap=Boolean(field.adapter)&&!match.blocked;
-      const proposal=match.key?prepare(field,match.key,validated,match):{reason:match.reason};
+      const scope=historyScope(element);
+      field.history_ambiguous=!scope&&(educationCounts.get(match.key)||0)>1;
+      field.canMap=!scope&&!field.history_ambiguous&&Boolean(field.adapter)&&!match.blocked;
+      const proposal=scope?historyProposal(field,scope,validated,history):field.history_ambiguous?{reason:'Multiple unnumbered education fields: record identity is ambiguous; complete these on the employer page'}:match.key?prepare(field,match.key,validated,match):{reason:match.reason};
       Object.assign(field,proposal);
       field.signature=signature(field);
       fields.push(field);
@@ -175,7 +264,7 @@
     if(busy||!plan||request?.token!==plan.token||Date.now()-plan.created>300000||plan.url!==location.href||blocked())return {status:'handoff',fields:[],manual:[]};
     for(const rule of (request.rules||[]).slice(0,30)){
       const field=plan.fields.find(item=>item.id===rule.field_id);
-      if(!field||field.key||!fresh(field)||!empty(field.element)||!field.adapter)continue;
+      if(!field||field.key||field.history_ambiguous||historyScope(field.element)||!fresh(field)||!empty(field.element)||!field.adapter)continue;
       let proposal;
       if(rule.kind==='mapping'&&field.canMap&&ApplyRules.keys.includes(rule.key))proposal=prepare(field,rule.key,plan.profile,{confidence:1,reason:'Previously approved employer-specific profile mapping; review again'});
       if(rule.kind==='answer'&&typeof rule.answer==='string'&&rule.answer.length<=300&&!ApplyRules.blockedReason(field.descriptor)&&field.element.type!=='date'&&!/\b(gpa|cgpa|grade|grading|date|company|employer|why|describe|explain|essay|cover letter|tell us)\b/i.test(field.label+' '+field.descriptor.context)){
@@ -200,7 +289,13 @@
         if(interrupted())return {status:'handoff',message:'Stopped, page/verification changed or time limit reached. Review partial values.',filled,skipped};
         const element=field.element;
         if(!fresh(field)||!empty(element)){skipped.push(field.label+': changed or already filled');continue;}
-        element.focus();
+        if(request.known_first){
+          if(field.review_required||field.confidence<.9||!['input','textarea','select'].includes(field.adapter)){skipped.push(field.label+': needs individual review');continue;}
+          if(document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')){
+            if(request.manual_trigger!==true)return {status:'handoff',message:'You are editing a field. Automatic filling paused without taking focus.',filled,skipped};
+            if(document.activeElement===element){skipped.push(field.label+': currently being edited; not changed');continue;}
+          }
+        }else element.focus();
         if(field.adapter==='radio'){
           const group=RoleAtlasControls.radioGroup(element),choice=group[Number(field.optionValue)];
           if(choice&&visible(choice)&&!unavailable(choice)&&group.every(node=>!node.checked)){
@@ -236,10 +331,10 @@
         const prototype=field.adapter==='textarea'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
         const setter=Object.getOwnPropertyDescriptor(prototype,'value').set;
         let prefix='';
-        for(const character of ['number','date'].includes(element.type)?[field.value]:Array.from(field.value)){
+        for(const character of request.known_first||['number','date','month'].includes(element.type)?[field.value]:Array.from(field.value)){
           if(interrupted()||!fresh(field)||element.value!==prefix)return {status:'handoff',message:'Field or page changed; stopped safely. Check partially entered values.',filled,skipped};
           prefix+=character;setter.call(element,prefix);element.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:character}));
-          await new Promise(done=>setTimeout(done,35));
+          if(!request.known_first)await new Promise(done=>setTimeout(done,35));
         }
         element.dispatchEvent(new Event('change',{bubbles:true}));
         if(field.adapter==='combobox'){
@@ -258,11 +353,11 @@
             choice.click();await new Promise(done=>setTimeout(done,100));
             if(choice.getAttribute('aria-selected')==='true')filled.push(field.label);else skipped.push(field.label+': option chosen; verify the displayed selection');
           }else skipped.push(field.label+': no unique linked dropdown option; choose manually');
-        }else if(element.value===field.value&&element.checkValidity())filled.push(field.label);
+        }else if(fresh(field)&&element.value===field.value&&element.checkValidity())filled.push(field.label);
         else skipped.push(field.label+': validation needs manual review');
       }
       return {status:'review_required',filled,skipped,message:'Approved profile values entered. Review every field and rescan if new dependent fields appeared. Attach PDFs and submit manually, or use their separate approval panels where supported. No Apply, Next or Submit control was clicked while filling.'};
     }finally{busy=false;document.removeEventListener('submit',preventSubmit,true);}
   }
-  globalThis.WranglerApply={api_version:6,preview,resolve,describeUnresolved,describeLearning,applyLearning,fill,status:()=>({busy}),cancel:()=>{cancelled=true;return {status:'stopping'};}};
+  globalThis.WranglerApply={api_version:8,preview,resolve,describeUnresolved,describeLearning,applyLearning,fill,recordCoverage,status:()=>({busy}),cancel:()=>{cancelled=true;return {status:'stopping'};}};
 })();

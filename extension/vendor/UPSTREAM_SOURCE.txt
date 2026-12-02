@@ -1,0 +1,8 @@
+The generated career-agent-core.js contains MIT CareerAgent components from
+commit 1d5f668f2465a46534deb952a9ae9613b9f58cc3. Full original source is retained
+in third_party/career_agent/upstream-source.tar.gz in the RoleAtlas repository.
+Build: npm ci --ignore-scripts; python3 scripts/prepare_upstream.py;
+node scripts/build_upstream.mjs. The upstream MIT licence and attribution
+ship in CAREER_AGENT_LICENSE.txt / THIRD_PARTY_NOTICES.txt.
+No upstream network, automatic sensitive-answer or submission execution is
+enabled by the component import. RoleAtlas's approval gates remain authoritative.

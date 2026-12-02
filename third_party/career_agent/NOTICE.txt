@@ -1,0 +1,13 @@
+CareerAgent pinned source import, commit 1d5f668f2465a46534deb952a9ae9613b9f58cc3.
+Original repository: https://github.com/koteshrv/career-agent
+Copyright and notices are preserved in the included original source archive.
+seeder sources, configuration and catalogues: AGPL-3.0 (SEEDER_LICENSE.txt).
+extension and bridge: MIT (original LICENSE files are in the archive and the
+extension's existing CAREER_AGENT_LICENSE.txt).
+Some provider modules acknowledge MIT career-ops ancestry; this does not imply
+all current modifications or the whole imported seeder are MIT.
+
+RoleAtlas retains the full pinned source required to reproduce its adapters.
+No relicensing of the AGPL components as MIT is claimed. Personal-use integration
+was explicitly authorised; any later distribution/network-service release must
+retain appropriate source, licence and attribution obligations.

@@ -1,0 +1,8 @@
+{
+  "name": "roleatlas-upstream-tools",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {"build:upstream": "python3 scripts/prepare_upstream.py && node scripts/build_upstream.mjs"},
+  "dependencies": {"js-yaml": "5.5.0", "tweetnacl": "1.0.3"},
+  "devDependencies": {"esbuild": "0.28.2"}
+}

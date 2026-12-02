@@ -5,6 +5,18 @@ let revision=0, aiReady=false, aiBusy=false;
 let finalPreview=null, finalTab=null, finalBusy=false, finalTimer=null;
 let attachmentPreview=null, attachmentTab=null, attachmentTimer=null, attachmentRevision=0;
 let filling=false;
+let knownFilled=0,knownBusy=false,profileBooted=false;
+const panelReady=(async()=>{
+  if(window.top===window)return {valid:true};
+  document.body.style.visibility='hidden';
+  const nonce=new URL(location.href).searchParams.get('panel');
+  const context=nonce?await chrome.runtime.sendMessage({type:'roleatlas-validate-panel',nonce}).catch(()=>({valid:false})):{valid:false};
+  document.body.style.visibility='';
+  if(!context?.valid){document.querySelector('main').hidden=true;const notice=document.createElement('p');notice.textContent='Open RoleAtlas from its approved on-page launcher or browser toolbar.';document.body.append(notice);return {valid:false};}
+  document.body.dataset.panel='true';knownFilled=context.progress?.filled||0;
+  return context;
+})();
+(async()=>{try{const context=await panelReady;if(!context.valid)return;const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(context.tabId&&context.tabId!==tab?.id)return;element('role-name').textContent=tab?.title||'Current application';element('employer-name').textContent=new URL(tab.url).hostname.replace(/^www\./,'');}catch{element('role-name').textContent='Open an employer careers page';}})();
 async function syncProfile(unchanged=false){
   try{
     const changed=await globalThis.RoleAtlasProfileSync?.check();
@@ -51,15 +63,20 @@ const aiMessage=text=>{element('ai-status').textContent=text;};
 function refreshAI(){element('ai-suggest').disabled=finalBusy||aiBusy||!aiReady||!preview?.token||!element('ai-consent').checked;}
 const message = text => {element("status").textContent = text;};
 function invalidate() {revision++;clearAttachmentApproval();clearFinalApproval();preview = null; mappingDirty=false;element('ai-consent').checked=false;refreshAI();element("approve").checked = false; element("fill").disabled = true; element('resolve').disabled=true;element("fields").replaceChildren(); element("manual").replaceChildren();globalThis.RoleAtlasLearning?.clear();}
-chrome.tabs.onActivated?.addListener(()=>{invalidate();message('Active tab changed. Scan this form again.');});
-chrome.tabs.onUpdated?.addListener((id,change)=>{if((id===tabId||id===finalTab?.id||id===attachmentTab?.id)&&(change.url||change.status==='loading')){invalidate();message('Page changed. Scan this form again.');}});
+chrome.tabs.onActivated?.addListener(()=>{knownFilled=0;invalidate();element('fill-progress').textContent='Application changed · rescan to continue';message('Active tab changed. Scan this form again.');});
+chrome.tabs.onUpdated?.addListener((id,change)=>{if((id===tabId||id===finalTab?.id||id===attachmentTab?.id)&&(change.url||change.status==='loading')){knownFilled=0;invalidate();element('fill-progress').textContent='Application changed · rescan to continue';message('Page changed. Scan this form again.');}});
 function showProfile() {
   element("profile").textContent = profile ? (globalThis.RoleAtlasProfileSync?.connected()?'Synced from your website: ':'Loaded for this browser session: ') + (profile.fields.full_name || profile.fields.email || "candidate") + ". Review values before filling." : "Connect once to load your saved website profile automatically. No exports needed.";
   element("preview").disabled = !profile||finalBusy;
+  element('assist-start').disabled=!profile||finalBusy||knownBusy;
 }
 async function activeTab() {
+  const context=await panelReady;
+  if(!context.valid)throw new Error('Untrusted panel. Use the approved launcher.');
   const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
   if (!tab?.id || !ApplyRules.supported(tab.url)) throw new Error('Open a trusted HTTPS application form. Insecure pages, browser settings and local files cannot be filled.');
+  if(context.tabId&&tab.id!==context.tabId)throw new Error('Application tab changed. Reopen the assistant for this tab.');
+  element('role-name').textContent=tab.title||'Current application';element('employer-name').textContent=new URL(tab.url).hostname.replace(/^www\./,'');
   return tab;
 }
 async function invoke(action, argument) {
@@ -140,7 +157,7 @@ element("import").onchange = async event => {
   invalidate();
   try {
     const file = event.target.files[0];
-    if (!file || file.size > 20000) throw new Error("Choose a profile JSON file smaller than 20 KB.");
+    if (!file || file.size > 200000) throw new Error("Choose a profile JSON file smaller than 200 KB, including your bounded history records.");
     const next = ApplyRules.validateProfile(JSON.parse(await file.text()));
     await globalThis.RoleAtlasProfileSync?.disconnect();
     await chrome.storage.session.set({candidate:next});
@@ -159,14 +176,15 @@ function mappingPicker(id,key=''){
 function renderPreview(result,learn=true){
   invalidate();preview=result;
   const scan=result.report?'\nPlatform: '+result.platform+' · '+Object.entries(result.report).map(([key,count])=>key.replaceAll('_',' ')+': '+count).join(' · ')+'\nDiagnostics stay in this popup; no hosted telemetry.':'';
-  message((result.title?result.title+'\n'+result.url+'\n\n':'')+result.message+scan+(result.skipped?.length?'\n'+result.skipped.length+' existing/embedded fields were left untouched.':''));
+  let diagnostics=element('scan-diagnostics');if(!diagnostics){diagnostics=document.createElement('p');diagnostics.id='scan-diagnostics';element('diagnostics').append(diagnostics);}diagnostics.textContent=result.message+scan;
+  message(result.status==='handoff'?result.message:'Saved details are ready. Existing answers are left untouched; review anything uncertain below.');
   for(const field of result.fields||[]){
     const box=document.createElement('div');box.className='field';
     const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=field.id;check.checked=!field.review_required;
     label.append(check,document.createTextNode(' '+field.label));
     const value=document.createElement('span');value.className='value';value.textContent=field.value+(field.optionText?' → '+(field.adapter==='radio'?'choice':'dropdown')+': '+field.optionText:'');
     const reason=document.createElement('p');reason.className='match-reason';reason.textContent=(ApplyRules.names[field.key]||'Approved role-specific answer')+' · '+(field.review_required?'Review needed':'Strong match')+' · '+field.reason;
-    box.append(label,value,reason);if(field.key!=='learned_answer')box.append(mappingPicker(field.id,field.key));element('fields').append(box);
+    box.append(label,value,reason);if(field.key!=='learned_answer'&&!field.source_record)box.append(mappingPicker(field.id,field.key));element('fields').append(box);
   }
   for(const field of result.manual||[]){
     const box=document.createElement('div');box.className='manual-field';const heading=document.createElement('b');heading.textContent=field.label;
@@ -174,9 +192,11 @@ function renderPreview(result,learn=true){
     if(field.canMap)box.append(mappingPicker(field.id));element('manual').append(box);
   }
   refreshAI();
+  updateProgress(result);
   if(learn)globalThis.RoleAtlasLearning?.inspect(result);
 }
 element("preview").onclick = async () => {
+  element('review-panel').open=true;
   if(!await syncProfile())return;
   invalidate();
   const expectedRevision=revision;
@@ -187,6 +207,37 @@ element("preview").onclick = async () => {
     if(revision===expectedRevision)renderPreview(result);
   } catch (error) {if(revision===expectedRevision){invalidate(); message(error.message);}}
 };
+function updateProgress(result){
+  const manual=result.manual||[],review=(result.fields||[]).filter(field=>field.required);
+  const missing=manual.filter(field=>field.required&&['missing_profile_value','unmatched_label'].includes(field.reason_code));
+  const handoffs=manual.filter(field=>!['missing_profile_value','unmatched_label'].includes(field.reason_code));
+  element('fill-progress').textContent=knownFilled+' fields filled · '+missing.length+(missing.length===1?' required answer missing':' required answers missing')+(handoffs.length||review.length?' · '+(handoffs.length+review.length)+' controls need review':'');
+  element('question-count').textContent=missing.length+' required';
+}
+async function runKnown(manualTrigger=false){
+  if(knownBusy||filling||finalBusy||!profile)return;
+  if(!await syncProfile())return;
+  knownBusy=true;filling=true;invalidate();showProfile();element('stop').disabled=false;
+  element('assist-start').textContent='Filling saved details…';element('fill-progress').textContent='Filling known details first…';message('Matching saved facts to compatible empty controls. Missing information comes afterwards.');
+  try{
+    const tab=await activeTab();tabId=tab.id;
+    await chrome.scripting.executeScript({target:{tabId},files:['rules.js','controls.js','autofill.js']});
+    const scan=await invoke('preview',profile);
+    if(!scan.token){message(scan.message);return;}
+    const keys=['first_name','middle_name','last_name','full_name','email','phone','national_phone','phone_country_code','linkedin','github','portfolio','city','state','country','address_line1','address_line2','postal_code','degree','field_of_study','institution','graduation_year','full_time_months','full_time_years','notice_days'];
+    const ids=(scan.fields||[]).filter(field=>(keys.includes(field.key)||field.source_record)&&!field.review_required&&field.confidence>=.9&&['input','textarea','select'].includes(field.adapter)).map(field=>field.id);
+    const filled=ids.length?await invoke('fill',{token:scan.token,ids,approved:true,known_first:true,manual_trigger:manualTrigger===true}):{filled:[],skipped:[]};
+    knownFilled+=filled.filled?.length||0;
+    const after=await invoke('preview',profile);renderPreview(after,false);
+    if(filled.status==='handoff')message(filled.message);
+    else message('Saved details filled first. Review remaining questions below. Existing answers and submission are unchanged.');
+    await globalThis.RoleAtlasLearning?.inspect(after);
+    if(chrome.tabs.sendMessage)await chrome.tabs.sendMessage(tab.id,{type:'roleatlas-assistant-progress',filled:knownFilled,required:(after.manual||[]).filter(field=>field.required&&['missing_profile_value','unmatched_label'].includes(field.reason_code)).length}).catch(()=>{});
+    if(filled.filled?.length)await recordObservation(tab,'fields_filled_unconfirmed');
+  }catch(error){message(error.message+' Review any partial values; nothing was submitted.');}
+  finally{knownBusy=false;filling=false;element('stop').disabled=true;element('assist-start').textContent='Fill saved details';showProfile();}
+}
+element('assist-start').onclick=()=>runKnown(true);
 element('resolve').onclick=async()=>{
   if(!preview?.token)return;
   const expectedRevision=++revision, token=preview.token;
@@ -284,18 +335,24 @@ element('submission-cancel').onclick=async()=>{
   if(tab)try{await finalAction(tab,'cancel');}catch{}
   element('submission-status').textContent='Final approval cancelled. No submission click was requested by this action.';
 };
-chrome.storage.session.get("candidate").then(saved => {
+panelReady.then(context=>context.valid?chrome.storage.session.get("candidate"):null).then(saved => {
+  if(!saved)return;
   if(saved.candidate)profile=ApplyRules.validateProfile(saved.candidate);showProfile();
-  return globalThis.RoleAtlasProfileSync?.init({updated:next=>{profile=next;invalidate();showProfile();message('Latest website details loaded. Review a fresh preview before filling.');},unavailable:()=>{profile=null;invalidate();showProfile();},paused:()=>filling||finalBusy||aiBusy});
+  return globalThis.RoleAtlasProfileSync?.init({updated:next=>{profile=next;invalidate();showProfile();message('Latest website details loaded. Review a fresh preview before filling.');if(profileBooted&&element('known-first').checked)setTimeout(runKnown,0);},unavailable:()=>{profile=null;invalidate();showProfile();},paused:()=>filling||finalBusy||aiBusy});
 }).then(async()=>{
+  profileBooted=true;
   const saved=await chrome.storage.session.get('roleatlasAutoScan'),pending=saved.roleatlasAutoScan;
   if(!pending||!profile||Date.now()-pending.at>30000)return;
   await chrome.storage.session.remove('roleatlasAutoScan');
   const tab=await activeTab();if(tab.id!==pending.tabId)return;
   const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tab.url)))].map(value=>value.toString(16).padStart(2,'0')).join('');
-  if(hash===pending.pageHash)element('preview').click();
+  if(hash===pending.pageHash){
+    const saved=await chrome.storage.local.get('roleatlasKnownFirst');
+    if(saved.roleatlasKnownFirst===true){await runKnown();}
+    else message('Ready to fill your saved details first. Click Fill saved details; missing questions come afterwards.');
+  }
 }).catch(error => message(error.message));
-chrome.storage.session.get('lastSubmission').then(saved=>showFinalActivity(saved.lastSubmission)).catch(()=>{});
+panelReady.then(context=>context.valid?chrome.storage.session.get('lastSubmission'):null).then(saved=>{if(saved)showFinalActivity(saved.lastSubmission);}).catch(()=>{});
 
 function refreshAttachment(){element('attachment-send').disabled=finalBusy||!attachmentPreview?.token||!element('attachment-approve').checked;}
 function attachmentJobUrl(value){

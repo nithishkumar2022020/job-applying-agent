@@ -1,0 +1,17 @@
+import {build} from 'esbuild';
+import path from 'node:path';
+import fs from 'node:fs';
+const base=process.cwd(),commit=JSON.parse(fs.readFileSync('third_party/career_agent/PROVENANCE.json','utf8')).commit;
+const source=path.join(base,'data/upstream',commit,'extension/src/lib');
+const disabledNetwork={name:'deny-upstream-ai-network',setup(api){api.onResolve({filter:/ai-client$/},()=>({path:'disabled-ai',namespace:'roleatlas'}));api.onLoad({filter:/.*/,namespace:'roleatlas'},()=>({contents:'export const mapLabelsWithAI=async()=>[];export const answerForm=async()=>[];export const aiRequestsSent=()=>0;',loader:'js'}));}};
+const core=`import {collectQuestions,readValue,pickOption,comboboxOptions} from ${JSON.stringify(source+'/autofill/fields.ts')};
+import {detectQuestionText} from ${JSON.stringify(source+'/autofill/questions.ts')};
+import {setNativeValue} from ${JSON.stringify(source+'/autofill/helpers.ts')};
+import {detectPlatform} from ${JSON.stringify(source+'/autofill/platform.ts')};
+import {isConfirmed,initSubmitWatch} from ${JSON.stringify(source+'/submit-watch.ts')};
+globalThis.CareerAgentCore={collectQuestions,readValue,pickOption,comboboxOptions,detectQuestionText,setNativeValue,detectPlatform,isConfirmed,initSubmitWatch};`;
+const reference=`import {executeAutofill} from ${JSON.stringify(source+'/autofill/index.ts')};
+globalThis.CareerAgentReference={run:(profile,url,doc)=>executeAutofill(profile,url,doc,{mapLabels:async()=>[],form:undefined,resume:null})};`;
+await build({stdin:{contents:core,resolveDir:base,loader:'ts'},bundle:true,format:'iife',platform:'browser',target:'chrome102',outfile:'extension/vendor/career-agent-core.js',legalComments:'eof'});
+await build({stdin:{contents:reference,resolveDir:base,loader:'ts'},bundle:true,format:'iife',platform:'browser',target:'chrome102',plugins:[disabledNetwork],outfile:'tests/fixtures/career-agent-reference.js',legalComments:'eof'});
+console.log('Built pinned MIT question/widget/submission components and offline comparative orchestrator. Network/model functions disabled in reference.');

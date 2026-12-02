@@ -1,38 +1,28 @@
 (() => {
-  const element = id => document.getElementById(id);
-  async function site() {
-    const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
-    const url = new URL(tab.url);
-    if (!ApplyRules.supported(tab.url) || url.port) throw new Error('Open a public HTTPS employer application first.');
-    const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url.origin)))].map(value=>value.toString(16).padStart(2,'0')).join('');
-    return {tab, origin:url.origin, id:'roleatlas-auto-'+hash.slice(0,24)};
-  }
-  element('auto-enable').onclick = async () => {
-    try {
-      const current = await site();
-      const saved = await chrome.storage.local.get('roleatlasAutoSites');
-      if((saved.roleatlasAutoSites||[]).length>=50&&!(saved.roleatlasAutoSites||[]).includes(current.origin))throw new Error('Disable an unused site before enabling more than 50 sites.');
-      const allowed = await chrome.permissions.request({origins:[current.origin+'/*']});
-      if (!allowed) throw new Error('Site permission declined. Manual scanning still works.');
+  const element=id=>document.getElementById(id);
+  async function site(){const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(!ApplyRules.supported(tab?.url))throw new Error('Open a public HTTPS careers page.');return {tab,origin:new URL(tab.url).origin};}
+  async function update(disable){
+    try{
+      const current=await site(),saved=await chrome.storage.local.get('roleatlasDisabledSites');
+      const granted=await chrome.permissions.contains({origins:[current.origin+'/*']});
+      if(!disable&&!granted&&!await chrome.permissions.request({origins:[current.origin+'/*']}))throw new Error('Browser access was not granted. Enable website access in the extension’s browser settings.');
       await chrome.storage.local.setAccessLevel?.({accessLevel:'TRUSTED_CONTEXTS'});
-      const origins = [...new Set([...(saved.roleatlasAutoSites||[]),current.origin])];
-      const scripts = await chrome.scripting.getRegisteredContentScripts({ids:[current.id]});
-      if (!scripts.length) await chrome.scripting.registerContentScripts([{id:current.id,matches:[current.origin+'/*'],js:['form-assistant.js'],runAt:'document_idle',allFrames:false,persistAcrossSessions:true}]);
-      await chrome.storage.local.set({roleatlasAutoSites:origins});
-      await chrome.scripting.executeScript({target:{tabId:current.tab.id},files:['form-assistant.js']});
-      element('auto-status').textContent='Enabled on '+current.origin+'. Visible application forms trigger the assistant; no fields are filled automatically. Browser restrictions may require the on-page Open assistant button.';
-    } catch (error) {element('auto-status').textContent=error.message;}
-  };
-  element('auto-disable').onclick = async () => {
-    try {
-      const current=await site(),saved=await chrome.storage.local.get('roleatlasAutoSites');
-      await chrome.storage.local.set({roleatlasAutoSites:(saved.roleatlasAutoSites||[]).filter(value=>value!==current.origin)});
-      const scripts=await chrome.scripting.getRegisteredContentScripts({ids:[current.id]});
-      if(scripts.length)await chrome.scripting.unregisterContentScripts({ids:[current.id]});
-      await chrome.tabs.sendMessage?.(current.tab.id,{type:'roleatlas-disable-detector'}).catch(()=>{});
-      await chrome.permissions.remove({origins:[current.origin+'/*']});
-      element('auto-status').textContent='Disabled on this site. Existing answers are unchanged.';
-    } catch (error) {element('auto-status').textContent=error.message;}
-  };
-  (async()=>{try{const current=await site(),saved=await chrome.storage.local.get('roleatlasAutoSites');if((saved.roleatlasAutoSites||[]).includes(current.origin))element('auto-status').textContent='Automatic form detection is enabled on '+current.origin+'. No fields are filled automatically.';}catch{}})();
+      await chrome.storage.local.set({roleatlasDisabledSites:disable?[...new Set([...(saved.roleatlasDisabledSites||[]),current.origin])]:(saved.roleatlasDisabledSites||[]).filter(origin=>origin!==current.origin)});
+      if(disable)await chrome.tabs.sendMessage(current.tab.id,{type:'roleatlas-disable-detector'}).catch(()=>{});
+      else {
+        await chrome.runtime.sendMessage?.({type:'roleatlas-reconcile-sites'});
+        await chrome.scripting.executeScript({target:{tabId:current.tab.id},files:['form-assistant.js']});
+      }
+      element('auto-status').textContent=disable?'Paused on this site. Existing answers stay unchanged.':'Enabled on this site. Reload the employer page after extension updates.';
+      element('site-summary').textContent=element('auto-status').textContent;
+      element('grant-site').hidden=!disable;
+    }catch(error){element('auto-status').textContent=error.message;element('site-summary').textContent=error.message;}
+  }
+  element('auto-enable').onclick=()=>update(false);element('auto-disable').onclick=()=>update(true);
+  const control=element('known-first');
+  if(control&&chrome.storage.local?.get){
+    chrome.storage.local.get('roleatlasKnownFirst').then(saved=>{control.checked=saved.roleatlasKnownFirst===true;});
+    control.onchange=async()=>{await chrome.storage.local.setAccessLevel?.({accessLevel:'TRUSTED_CONTEXTS'});await chrome.storage.local.set({roleatlasKnownFirst:control.checked});element('auto-status').textContent=control.checked?'Known fields fill first on newly detected forms. No final submission.':'Automatic filling paused. Manual preview remains available.';try{const current=await site();if(chrome.tabs.sendMessage)await chrome.tabs.sendMessage(current.tab.id,{type:'roleatlas-known-preference',enabled:control.checked});}catch{}if(control.checked)document.getElementById('assist-start').click();};
+  }
+  (async()=>{try{const current=await site(),granted=await chrome.permissions.contains({origins:[current.origin+'/*']}),saved=await chrome.storage.local.get('roleatlasDisabledSites');const enabled=granted&&!(saved.roleatlasDisabledSites||[]).includes(current.origin);element('auto-status').textContent=enabled?'Website access granted · careers launcher enabled.':'Enable this site once to allow its on-page assistant. Known-fields-first is a separate preference.';element('site-summary').textContent=element('auto-status').textContent;element('grant-site').hidden=enabled;}catch{}})();
 })();

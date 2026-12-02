@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 from threading import Event
 
@@ -30,6 +31,10 @@ from engine.profile_sync import ProfileSync, extension_origin as valid_extension
 from api.profile_sync import profile_sync_router
 from api.field_learning import learning_router
 from engine.field_learning import FieldLearning
+from api.upstream_catalogue import upstream_router
+from api.form_answers import form_answers_router
+from engine.form_answers import FormAnswers
+from api.extension_documents import extension_documents_router
 from api.agent_assistant import agent_router
 from api.research import research_router
 from engine.research_runner import ResearchEngine
@@ -134,7 +139,11 @@ async def protect_mutations(request: Request, call_next):
     origin = request.headers.get("origin")
     extension_origin = AgentConfig.from_environment().extension_origin()
     agent_access = bool(extension_origin and origin == extension_origin and request.url.path in ('/api/agent/status', '/api/agent/field-matches', '/api/documents/approval-check', '/api/workspace/observations'))
-    sync_paths = ('/api/extension-sync/profile', '/api/agent/status', '/api/agent/field-matches', '/api/documents/approval-check', '/api/workspace/observations', '/api/learning/observe', '/api/learning/approve', '/api/learning/profile-value', '/api/learning/questions', '/api/learning/forget')
+    sync_paths = ('/api/extension-sync/profile', '/api/agent/status', '/api/agent/field-matches', '/api/documents/approval-check', '/api/workspace/observations', '/api/learning/observe', '/api/learning/approve', '/api/learning/profile-value', '/api/learning/questions', '/api/learning/forget', '/api/agent/answers/draft', '/api/agent/answers/approve')
+    if request.method in ('GET','OPTIONS') and re.fullmatch(r'/api/agent/answers/draft/[a-f0-9]{32}',request.url.path):
+        sync_paths=(*sync_paths,request.url.path)
+    sync_paths=(*sync_paths,'/api/agent/answers/forget')
+    sync_paths=(*sync_paths,'/api/extension-documents/catalogue','/api/extension-documents/bind','/api/extension-documents/file')
     sync_preflight = request.method == 'OPTIONS' and valid_extension_origin(origin) and request.url.path in (*sync_paths, '/api/extension-sync/pair')
     caller = client_origin(origin, request.headers.get('x-roleatlas-extension'))
     sync_access = bool(caller) and (request.url.path == '/api/extension-sync/pair' or request.url.path in sync_paths and ProfileSync(discovery).authorised(caller, request.headers.get('authorization')))
@@ -530,4 +539,7 @@ app.include_router(document_router(ApplicationDocuments(base_dir, discovery, loa
 app.include_router(application_workspace_router(ApplicationWorkspace(discovery, load_profile)))
 app.include_router(profile_sync_router(lambda: ProfileSync(discovery), load_profile))
 app.include_router(learning_router(lambda: FieldLearning(discovery),lambda: ProfileSync(discovery),load_profile,update_profile))
+app.include_router(upstream_router(base_dir,discovery))
+app.include_router(form_answers_router(lambda:FormAnswers(discovery,load_profile,ApplicationDocuments(base_dir,discovery,load_profile)),lambda:ProfileSync(discovery)))
+app.include_router(extension_documents_router(lambda:ApplicationDocuments(base_dir,discovery,load_profile),lambda:ProfileSync(discovery)))
 app.mount("/", StaticFiles(directory=str(base_dir / "web"), html=True), name="static")

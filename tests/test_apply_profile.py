@@ -3,6 +3,7 @@ import json
 import unittest
 import tempfile
 import struct
+import re
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -32,6 +33,11 @@ class ApplyProfileTests(unittest.TestCase):
             self.assertIn(b'CareerAgent contributors', zipped.read('review-and-fill/CAREER_AGENT_LICENSE.txt'))
             self.assertIn(b'1d5f668', zipped.read('review-and-fill/THIRD_PARTY_NOTICES.txt'))
             manifest = json.loads(zipped.read('review-and-fill/manifest.json'))
+            html = zipped.read('review-and-fill/popup.html').decode()
+            for resource in re.findall(r'<script[^>]+src="([^"]+)"|<link[^>]+href="([^"]+)"', html):
+                self.assertIn('review-and-fill/' + next(value for value in resource if value), zipped.namelist())
+            for resource in re.findall(r"importScripts\('([^']+)'\)", zipped.read('review-and-fill/background.js').decode()):
+                self.assertIn('review-and-fill/' + resource, zipped.namelist())
             for size, filename in manifest['icons'].items():
                 content = zipped.read('review-and-fill/' + filename)
                 self.assertEqual(content[:8], b'\x89PNG\r\n\x1a\n')

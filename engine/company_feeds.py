@@ -522,3 +522,11 @@ def fetch_native_catalogue(source):
 
 
 CONNECTORS['employer_catalogue'] = fetch_native_catalogue
+
+
+def fetch_career_agent(source):
+    from engine.upstream_catalogue import fetch_upstream_provider
+    return fetch_upstream_provider(source)
+
+
+CONNECTORS['career_agent_provider'] = fetch_career_agent

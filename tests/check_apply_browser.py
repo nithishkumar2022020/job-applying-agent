@@ -217,6 +217,7 @@ def main():
           }}};
         ''')
         popup.goto('https://extension-fixture.invalid/popup.html')
+        popup.locator('#assistant-settings').evaluate('node=>node.open=true')
         popup.wait_for_function("!document.getElementById('preview').disabled")
         popup.locator('#preview').click()
         popup.locator('#ai-panel summary').click()

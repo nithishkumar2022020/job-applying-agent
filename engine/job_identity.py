@@ -25,7 +25,7 @@ def canonical_url(value):
 
 
 def job_identity(job):
-    known = {'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'openroles', 'career_pages', 'accenture_pages', 'qualcomm_positions', 'official_jsonld', 'official_role_pages', 'official_embedded_jobs', 'employer_catalogue', 'research', 'jobspy'}
+    known = {'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'openroles', 'career_pages', 'accenture_pages', 'qualcomm_positions', 'official_jsonld', 'official_role_pages', 'official_embedded_jobs', 'employer_catalogue', 'career_agent_provider', 'research', 'jobspy'}
     if job.get('source_kind') not in known and job.get('external_id') and not str(job['external_id']).startswith('http'):
         return ':'.join((job.get('source_kind', 'unknown'), job.get('company', '').lower(), str(job['external_id'])))
     url = canonical_url(job.get('apply_url'))

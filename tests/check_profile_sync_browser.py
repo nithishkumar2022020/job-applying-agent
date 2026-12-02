@@ -57,7 +57,7 @@ def main():
                     request_route.fulfill(json=synced_profile(profile), headers=headers)
             else:
                 filename = request.url.rsplit('/', 1)[-1]
-                if filename in ('popup.html', 'popup.js', 'popup.css', 'profile-sync.js', 'rules.js'):
+                if filename in ('popup.html', 'popup.js', 'popup-layout.js', 'popup.css', 'profile-sync.js', 'rules.js'):
                     request_route.fulfill(path=BASE / 'extension' / filename)
                 else:
                     request_route.fulfill(status=204)
@@ -65,6 +65,7 @@ def main():
         page.route('**/*', route)
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto('https://extension-fixture.invalid/popup.html')
+        page.locator('#assistant-settings').evaluate('node=>node.open=true')
         page.fill('#sync-code', 'fixture-code-one-time')
         page.click('#sync-connect')
         page.wait_for_function("document.getElementById('profile').textContent.includes('Synced from your website')")
@@ -101,6 +102,7 @@ def main():
         page.wait_for_function("document.getElementById('sync-status').textContent.includes('revoked')")
         assert page.locator('#preview').is_disabled()
         assert page.locator('#fill').is_disabled()
+        page.locator('#assistant-settings').evaluate('node=>node.open=true')
         page.click('#sync-disconnect')
         assert page.evaluate('Object.keys(window.localData)') == []
         assert not errors, errors

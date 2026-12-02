@@ -3,13 +3,15 @@ import zipfile
 import math
 from datetime import date
 from urllib.parse import urlsplit
+from engine.profile_records import validate_history
 
 
-EXTENSION_FILES = ('manifest.json', 'rules.js', 'controls.js', 'profile-sync.js', 'field-learning.js', 'automatic-sites.js', 'form-assistant.js', 'background.js', 'CAREER_AGENT_LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'autofill.js', 'submission.js', 'attachment.js', 'popup.html', 'popup.css', 'popup.js',
-                   'icons/compass.svg', 'icons/icon-16.png', 'icons/icon-32.png', 'icons/icon-48.png', 'icons/icon-128.png')
+EXTENSION_FILES = ('manifest.json', 'rules.js', 'controls.js', 'profile-sync.js', 'field-learning.js', 'automatic-sites.js', 'form-assistant.js', 'background.js', 'site-access.js', 'CAREER_AGENT_LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'autofill.js', 'submission.js', 'attachment.js', 'popup.html', 'popup.css', 'popup-layout.js', 'popup.js',
+                   'answer-runtime.js', 'answer-drafts.js', 'answer-drafts.css', 'wizard.js', 'wizard-assistant.js', 'document-sync.js', 'icons/compass.svg', 'icons/icon-16.png', 'icons/icon-32.png', 'icons/icon-48.png', 'icons/icon-128.png')
 
 
 def validate_extra_profile(profile):
+    if 'application_history' in profile:validate_history(profile['application_history'])
     for name in ('personal', 'socials', 'education', 'employment'):
         if name in profile and not isinstance(profile[name], dict):
             raise ValueError('Profile sections must be objects')
@@ -89,7 +91,9 @@ def export_apply_profile(profile):
         'full_time_months': months,
         'notice_days': profile.get('career_details', {}).get('current_notice_period_days'),
     }
-    return {'schema_version': 1, 'fields': {key: str(value) for key, value in fields.items() if value is not None and value != ''}}
+    result={'schema_version': 1, 'fields': {key: str(value) for key, value in fields.items() if value is not None and value != ''}}
+    if 'application_history' in profile:result['records']=validate_history(profile['application_history'])
+    return result
 
 
 def extension_archive(base_dir):

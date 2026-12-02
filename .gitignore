@@ -38,3 +38,6 @@ data/feed-cache/
 config/profile.yaml
 config/.profile-save-*.tmp
 data/documents/
+data/upstream/
+node_modules/
+outputs/

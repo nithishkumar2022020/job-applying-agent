@@ -58,6 +58,11 @@ The default employer order is product-based companies, MNCs, fintech, private eq
 
 ## Sources and limitations
 
+The pinned CareerAgent provider/catalogue integration is documented in
+[the local discovery port guide](docs/UPSTREAM_DISCOVERY_PORT.md). Its bulk
+catalogue entries remain unverified candidates until individually probed and
+reviewed; they are never presented as a count of relevant vacancies.
+
 ### Employer research universe
 
 `config/employers.json` contains 622 curated research entries across product software, IT services, banking/insurance, fintech, private markets, industrial/semiconductor, established global capability centres, AI-focused firms, digital engineering, consumer platforms, growth startups and public-sector/research organisations. This is deliberately **not** presented as every company in existence, a verified headcount database, or a list of current vacancies. Employee scale and startup compensation stay unverified unless sourced.
