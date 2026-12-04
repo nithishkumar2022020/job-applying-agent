@@ -31,6 +31,7 @@ career_details:
   current_notice_period_days: 0
   current_ctc_inr: null
   expected_ctc_inr: null
+  expected_compensation: null
   minimum_ctc_inr: 500000
   stretch_years: 1
   maximum_required_years: 1

@@ -117,8 +117,15 @@ def integrated_check(executable):
                         current = page.request.get(url + '/api/workspace/applications/' + workspace['id']).json()
                         assert current['revision'] == 1 and current['outcome_source'] == 'user_attestation'
                         assert not current['submission_verified'] and len(current['observations']) == 3
+                        page.wait_for_function('(id)=>appliedJobs.has(state.payload.jobs.find(job=>job.id===id))', arg=workspace['job']['id'])
+                        assert page.evaluate('(id)=>!filteredJobs().some(job=>job.id===id)', workspace['job']['id'])
                         page.reload(); page.wait_for_selector('[data-workspace-id]'); page.click('[data-workspace-id]')
                         page.wait_for_selector('#workspaceForm')
+                        assert page.evaluate('(id)=>!filteredJobs().some(job=>job.id===id)', workspace['job']['id'])
+                        page.evaluate('showTab("jobs")')
+                        page.check('#showAppliedJobs')
+                        assert page.locator('#results article[data-job="' + workspace['job']['id'] + '"]').count() == 1
+                        page.evaluate('showTab("applications")')
                         assert 'user attested submitted' in page.locator('#workspaceDetail').inner_text()
                         assert page.locator('#workspaceObservations p b').count() == 3
                         for theme in ('dark', 'light'):

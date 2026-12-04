@@ -19,10 +19,10 @@ from engine.geography import locate_cities
 from engine.job_evidence import role_sections, skill_evidence, experience_evidence, workplace_evidence, employment_evidence, annual_compensation, evidence, parse_date, qualification_evidence
 from engine.job_identity import scope_key, job_identity, decorate
 from engine.events import EventLog
-from engine.role_relevance import role_relevance, screening_title, ece_role, solution_duty
+from engine.role_relevance import role_relevance, screening_title, ece_role, solution_duty, specialist_mismatch
 
 CATEGORIES = ['product', 'mnc', 'fintech', 'private_equity', 'mid_size', 'public_sector', 'small', 'startup', 'unknown']
-ASSESSMENT_VERSION = 18
+ASSESSMENT_VERSION = 21
 STATES = {
     'Delhi': ['delhi', 'new delhi'], 'Haryana': ['gurgaon', 'gurugram', 'haryana'],
     'Uttar Pradesh': ['noida', 'lucknow', 'uttar pradesh'], 'Chandigarh': ['chandigarh'],
@@ -115,6 +115,7 @@ def assess(job, profile):
     category = job.get('category', 'unknown')
     role_context = ' '.join(section['heading'] + ': ' + section['text'] for section in sections if section['kind'] != 'company')
     technical, stack_fit, role_exclusion = role_relevance(title, role_context, matches, ai_role)
+    role_exclusion = role_exclusion or specialist_mismatch(title, sections, skills)
     broader_fit = technical and category in ['mnc', 'product', 'fintech', 'private_equity'] and (
         junior or (minimum is not None and minimum <= 1) or (minimum is None and ece_role(title, role_context)))
     if role_exclusion:

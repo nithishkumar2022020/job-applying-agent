@@ -8,6 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from engine.agent_assistant import ALLOWED_KEYS, SENSITIVE, clean_metadata, normalized_context
 from engine.apply_profile import export_apply_profile
+from engine.authorization_answers import AUTHORIZATION
 from engine.profile_sync import synced_profile
 from engine.job_identity import canonical_url
 
@@ -36,7 +37,7 @@ def scopes(url):
 
 
 def metadata(field):
-    allowed={'id','label','context','type','role','adapter','options','constraints','reason_code','suggested_key'}
+    allowed={'id','label','context','type','role','adapter','options','constraints','reason_code','suggested_key','history_scope'}
     if not isinstance(field,dict) or set(field)-allowed or not isinstance(field.get('id'),str) or not 1<=len(field['id'])<=100:
         raise ValueError('Invalid unresolved field metadata')
     result={key:clean_metadata(field.get(key,'')) for key in ('label','context','type','role','adapter') if isinstance(field.get(key,''),str)}
@@ -47,13 +48,20 @@ def metadata(field):
         if not isinstance(values,list) or len(values)>50 or not all(value is None or isinstance(value,str) and len(value)<=300 for value in values):
             raise ValueError('Invalid field choices or constraints')
         result[key]=[clean_metadata(value or '') for value in values]
+    if 'history_scope' in field:
+        scope=field['history_scope']
+        if not isinstance(scope,dict) or set(scope)!={'kind','index'} or scope['kind'] not in ('employment','education') or type(scope['index']) is not int or not 1<=scope['index']<=10000:
+            raise ValueError('Invalid numbered history scope')
+        result['history_scope']=dict(scope)
     return result
 
 
 def policy(info):
+    if info.get('history_scope'):
+        return dict(can_map=False,can_answer=False,needs_history=True)
     text=normalized_context([info.get(key,'') for key in ('label','context')])
-    protected=bool(SENSITIVE.search(text) or re.search(r'\b(sponsorship|sponsors?|work permit|right to work|referral|certify|declaration|attest|ssn|pan number|company|employer|why|describe|explain|essay|cover letter|tell us)\b',text))
-    if re.fullmatch(r'current (?:employer|company)(?: name)?',info['label'].lower()) and not SENSITIVE.search(text):
+    protected=bool(SENSITIVE.search(text) or AUTHORIZATION.search(text) or re.search(r'\b(sponsorship|sponsors?|work permit|right to work|referral|certify|declaration|attest|ssn|pan number|company|employer|why|describe|explain|essay|cover letter|tell us)\b',text))
+    if re.fullmatch(r'current (?:employer|company)(?: name)?',info['label'].lower()) and not SENSITIVE.search(text) and not AUTHORIZATION.search(text):
         protected=bool(re.search(r'\b(previous|former|prior|past)\b',info.get('context',''),re.I))
     supported=info.get('adapter') in ('input','textarea','select','combobox','dropdown','radio') and info.get('type') not in ('file','checkbox','password','hidden')
     return dict(can_map=supported and not protected,can_answer=supported and not protected and not re.search(r'\b(gpa|cgpa|grade|grading|date|company|employer)\b',text) and info.get('type')!='date')
@@ -90,18 +98,18 @@ class FieldLearning:
             for field in fields:
                 info=metadata(field);signature=fingerprint(info);identifier=fingerprint([job,signature])
                 suggested=field.get('suggested_key') if field.get('suggested_key') in ALLOWED_KEYS else None
-                reason=field.get('reason_code') if field.get('reason_code') in ('needs_user','unsupported_control','missing_profile_value','value_mismatch','unmatched_label') else 'unmatched_label'
+                reason=field.get('reason_code') if field.get('reason_code') in ('needs_user','unsupported_control','missing_profile_value','value_mismatch','unmatched_label','history_review') else 'unmatched_label'
                 connection.execute('INSERT INTO learning_questions VALUES (?,?,?,?,?,?,?,?,1,?,1,?) ON CONFLICT(id) DO UPDATE SET seen=seen+1,status="open",updated=excluded.updated',
                                    (identifier,host,company,job,signature,json.dumps(info),reason,suggested,'open',time.time()))
                 rule=None
                 for kind,scope in (('answer',job),('mapping',company)):
                     row=connection.execute('SELECT id,kind,payload FROM learning_rules WHERE id=?',(fingerprint([kind,scope,signature]),)).fetchone()
-                    if row:rule=dict(id=row[0],kind=row[1],**json.loads(row[2]));break
+                    if row and not info.get('history_scope') and not AUTHORIZATION.search(normalized_context([info.get(key,'') for key in ('label','context')])):rule=dict(id=row[0],kind=row[1],**json.loads(row[2]));break
                 if rule and rule['kind']=='mapping' and not suggested:
                     suggested=rule['key'];connection.execute('UPDATE learning_questions SET suggested_key=? WHERE id=?',(suggested,identifier))
                 if rule:connection.execute('UPDATE learning_questions SET status="approved" WHERE id=?',(identifier,))
                 item=self.question(identifier,connection)
-                output.append(dict(field_id=field['id'],question_id=identifier,revision=item['revision'],suggested_key=suggested,can_update_profile=suggested in PROFILE_PATHS and policy(info)['can_map'],rule=rule,**policy(info)))
+                output.append(dict(field_id=field['id'],question_id=identifier,revision=item['revision'],suggested_key=suggested,can_update_profile=suggested in PROFILE_PATHS and policy(info)['can_map'],rule=rule,**({'history_scope':info['history_scope']} if info.get('history_scope') else {}),**policy(info)))
             connection.execute('DELETE FROM learning_questions WHERE id IN (SELECT id FROM learning_questions WHERE status="open" ORDER BY updated DESC LIMIT -1 OFFSET 2000) AND id NOT IN (SELECT question_id FROM learning_rules)')
         return output
 

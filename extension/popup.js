@@ -211,8 +211,9 @@ function updateProgress(result){
   const manual=result.manual||[],review=(result.fields||[]).filter(field=>field.required);
   const missing=manual.filter(field=>field.required&&['missing_profile_value','unmatched_label'].includes(field.reason_code));
   const handoffs=manual.filter(field=>!['missing_profile_value','unmatched_label'].includes(field.reason_code));
-  element('fill-progress').textContent=knownFilled+' fields filled · '+missing.length+(missing.length===1?' required answer missing':' required answers missing')+(handoffs.length||review.length?' · '+(handoffs.length+review.length)+' controls need review':'');
-  element('question-count').textContent=missing.length+' required';
+  const required=manual.filter(field=>field.required).length+review.length;
+  element('fill-progress').textContent=knownFilled+' fields filled · '+required+' scanned required fields need attention'+(handoffs.length||review.length?' · '+(handoffs.length+review.length)+' controls need review':'')+' · Documents and final review are separate';
+  element('question-count').textContent=missing.length+' missing answers · '+required+' required fields to review';
 }
 async function runKnown(manualTrigger=false){
   if(knownBusy||filling||finalBusy||!profile)return;
@@ -232,7 +233,7 @@ async function runKnown(manualTrigger=false){
     if(filled.status==='handoff')message(filled.message);
     else message('Saved details filled first. Review remaining questions below. Existing answers and submission are unchanged.');
     await globalThis.RoleAtlasLearning?.inspect(after);
-    if(chrome.tabs.sendMessage)await chrome.tabs.sendMessage(tab.id,{type:'roleatlas-assistant-progress',filled:knownFilled,required:(after.manual||[]).filter(field=>field.required&&['missing_profile_value','unmatched_label'].includes(field.reason_code)).length}).catch(()=>{});
+    if(chrome.tabs.sendMessage)await chrome.tabs.sendMessage(tab.id,{type:'roleatlas-assistant-progress',filled:knownFilled,required:(after.manual||[]).filter(field=>field.required).length+(after.fields||[]).filter(field=>field.required).length}).catch(()=>{});
     if(filled.filled?.length)await recordObservation(tab,'fields_filled_unconfirmed');
   }catch(error){message(error.message+' Review any partial values; nothing was submitted.');}
   finally{knownBusy=false;filling=false;element('stop').disabled=true;element('assist-start').textContent='Fill saved details';showProfile();}
@@ -267,7 +268,8 @@ element("fill").onclick = async () => {
     message("Filling selected empty fields with paced input. Do not change the page; Stop interrupts remaining characters.");
     const activityTab=await activeTab();
     const result = await invoke("fill", {token, ids, approved});
-    recheck=Boolean(globalThis.RoleAtlasLearning&&globalThis.RoleAtlasProfileSync?.connected()&&element('learning-enable').checked&&((result.filled?.length||0)+(result.skipped?.length||0)));
+    knownFilled+=result.filled?.length||0;
+    recheck=Boolean((result.filled?.length||0)+(result.skipped?.length||0));
     message(result.message + "\nFilled: " + (result.filled?.join(", ") || "none") + "\nNeeds review: " + (result.skipped?.join(", ") || "check all remaining fields"));
     if(result.filled?.length)await recordObservation(activityTab,'fields_filled_unconfirmed');
   } catch (error) {message(error.message + " Check partially filled fields; nothing is marked submitted.");}
@@ -395,7 +397,7 @@ element('attachment-scan').onclick=async()=>{
   element('attachment-field').replaceChildren(new Option('Choose an empty labelled native field',''));
   try{
     const tab=await activeTab();attachmentTab=tab;
-    await chrome.scripting.executeScript({target:{tabId:tab.id},files:['rules.js','attachment.js']});
+    await chrome.scripting.executeScript({target:{tabId:tab.id},files:['rules.js','controls.js','attachment.js']});
     const result=await attachmentAction(tab,'scan');
     if(expected!==attachmentRevision)return;
     attachmentMessage(result.message);

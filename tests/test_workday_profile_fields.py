@@ -32,3 +32,20 @@ class WorkdayProfileTests(unittest.TestCase):
                 profile[section][key] = value
                 with self.assertRaises(ValueError):
                     validate_extra_profile(profile)
+
+    def test_compensation_preferences_preserve_negotiability_range_and_no_single_number(self):
+        self.profile['career_details'].update(current_ctc_inr=420000,expected_ctc_inr=None,expected_compensation=dict(currency='INR',period='year',preference='negotiable_then_range',fallback_min_inr=500000,fallback_max_inr=900000,single_amount_policy='ask_candidate'))
+        self.profile['work_authorization']=dict(authorized_to_work=True,authorized_countries=['India'],requires_sponsorship_now=False,requires_sponsorship_future=False,sponsorship_scope_countries=['India'])
+        validate_extra_profile(self.profile)
+        fields=export_apply_profile(self.profile)['fields']
+        self.assertNotIn('expected_ctc_inr',fields)
+        self.assertNotIn('requires_sponsorship_now',fields)
+        self.assertIsNone(self.profile['career_details']['expected_ctc_inr'])
+        for section,key,value in [('career_details','current_ctc_inr',True),('career_details','current_ctc_inr',float('nan')),('career_details','expected_ctc_inr',450000),('work_authorization','requires_sponsorship_now','no'),('work_authorization','sponsorship_scope_countries',[])]:
+            with self.subTest(key=key):
+                profile=deepcopy(self.profile);profile[section][key]=value
+                with self.assertRaises(ValueError):validate_extra_profile(profile)
+        for change in [dict(fallback_min_inr=1000000),dict(fallback_max_inr=True),dict(period='month'),dict(currency='USD'),dict(single_amount_policy='midpoint')]:
+            with self.subTest(change=change):
+                profile=deepcopy(self.profile);profile['career_details']['expected_compensation'].update(change)
+                with self.assertRaises(ValueError):validate_extra_profile(profile)

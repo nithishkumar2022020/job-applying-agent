@@ -64,8 +64,14 @@ def main():
             popup.locator('#attachment-panel').evaluate('node=>node.open=true')
             popup.locator('#document-sync-find').click();popup.wait_for_function("document.getElementById('document-sync-draft').options.length===2")
             popup.locator('#document-sync-draft').select_option(draft['id'])
+            denied=popup.evaluate("()=>RoleAtlasDocumentSync.forWizard().then(()=>null).catch(error=>error.message)")
+            assert 'same company and role' in denied
             popup.locator('#document-sync-load').click();assert 'Confirm this is the exact same' in popup.locator('#document-sync-status').inner_text()
-            popup.locator('#document-sync-bind').check();popup.locator('#document-sync-load').click()
+            popup.locator('#document-sync-bind').check()
+            selection=popup.evaluate('()=>RoleAtlasDocumentSync.forWizard()')
+            assert set(selection)=={'approval_id'} and selection['approval_id'].startswith('bound-')
+            assert employer.locator('#resume').evaluate('node=>node.files.length')==0
+            popup.locator('#document-sync-load').click()
             popup.wait_for_function("document.getElementById('attachment-approve').disabled===false")
             assert employer.locator('#resume').evaluate('node=>node.files.length')==0
             assert popup.locator('#attachment-pdf').evaluate('node=>node.files.length')==1

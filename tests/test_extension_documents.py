@@ -7,6 +7,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from api.extension_documents import extension_documents_router
+from api.documents import document_router
 from engine.application_documents import ApplicationDocuments
 from engine.discovery import DiscoveryStore
 from engine.profile_sync import ProfileSync
@@ -48,6 +49,75 @@ class ExtensionDocumentTests(unittest.TestCase):
     def test_original_approval_never_grants_arbitrary_form_access(self):
         with self.assertRaises(ValueError):self.documents.approved_download(self.draft['approval_id'],self.form_url,'resume')
         self.assertFalse(self.documents.approval_check(self.draft['approval_id'],'resume',self.form_url,'0'*64,'resume.pdf')['valid'])
+
+    def test_bound_receipts_and_checks_keep_immutable_source_role_identity(self):
+        original=self.documents.receipt(self.draft['id'])
+        binding=self.documents.bind_application(self.draft['id'],self.form_url,True)
+        receipt=binding['receipt']
+        self.assertEqual(binding['source_url'],self.draft['job']['url'])
+        self.assertEqual(receipt['job_url'],self.form_url)
+        self.assertEqual(receipt['files'],original['files'])
+        self.assertEqual(receipt['schema_version'],1)
+        for key in ('company','title'):
+            self.assertEqual(receipt[key],self.draft['job'][key])
+            self.assertEqual(binding[key],self.draft['job'][key])
+        receipt.update(company='Spoofed Company',title='Spoofed Role')
+        for variant,metadata in receipt['files'].items():
+            checked=self.documents.approval_check(receipt['approval_id'],variant,self.form_url,metadata['sha256'],metadata['filename'])
+            self.assertTrue(checked['valid'])
+            self.assertEqual(checked['job_url'],self.form_url)
+            self.assertEqual(checked['company'],self.draft['job']['company'])
+            self.assertEqual(checked['title'],self.draft['job']['title'])
+        cached=self.documents.for_application(self.form_url)['documents'][0]
+        self.assertEqual(cached['receipt']['company'],self.draft['job']['company'])
+        self.assertEqual(cached['receipt']['title'],self.draft['job']['title'])
+        self.assertEqual(self.documents.receipt(self.draft['id']),original)
+        self.assertEqual(self.documents.get(self.draft['id'])['job'],self.draft['job'])
+
+    def test_api_checks_derive_identity_and_reject_client_identity_overrides(self):
+        app=FastAPI();app.include_router(document_router(self.documents))
+        with TestClient(app) as client:
+            receipt=client.get('/api/documents/drafts/'+self.draft['id']+'/receipt').json()
+            self.assertEqual(receipt['title'],self.draft['job']['title'])
+            for approval in (receipt,self.documents.bind_application(self.draft['id'],self.form_url,True)['receipt']):
+                metadata=approval['files']['resume']
+                values=dict(approval_id=approval['approval_id'],variant='resume',job_url=approval['job_url'],sha256=metadata['sha256'],filename=metadata['filename'])
+                response=client.post('/api/documents/approval-check',json=values)
+                self.assertEqual(response.status_code,200,response.text)
+                self.assertTrue(response.json()['valid'])
+                self.assertEqual(response.json()['company'],self.draft['job']['company'])
+                self.assertEqual(response.json()['title'],self.draft['job']['title'])
+                spoof=client.post('/api/documents/approval-check',json=dict(values,company='Spoofed Company',title='Spoofed Role'))
+                self.assertEqual(spoof.status_code,422)
+                self.assertEqual(self.documents.get(self.draft['id'])['job'],self.draft['job'])
+
+    def test_multiple_roles_bound_to_one_career_url_retain_distinct_source_identity(self):
+        source=dict(SOURCE,name='Second fixture feed')
+        self.store.save_source(source,[job(source=source['name'],external_id='456',title='Junior Python Engineer',apply_url='https://example.invalid/jobs/456',description='Build Python applications. Full time, hybrid. 0-1 years experience. Related engineering degree.')],self.profile)
+        second_job=next(item for item in self.store.snapshot(self.profile)['jobs'] if item['apply_url']=='https://example.invalid/jobs/456')
+        second=self.documents.create(second_job['id'],self.documents.inventory()['revision'])
+        second=self.documents.approve(second['id'],second['revision'],True)
+        receipts=[]
+        for draft in (self.draft,second):
+            receipt=self.documents.bind_application(draft['id'],self.form_url,True)['receipt'];receipts.append(receipt)
+            metadata=receipt['files']['resume']
+            checked=self.documents.approval_check(receipt['approval_id'],'resume',self.form_url,metadata['sha256'],metadata['filename'])
+            self.assertTrue(checked['valid'])
+            self.assertEqual(checked['title'],draft['job']['title'])
+            self.assertEqual(checked['company'],draft['job']['company'])
+            self.assertEqual(receipt['title'],draft['job']['title'])
+        self.assertEqual(receipts[0]['job_url'],receipts[1]['job_url'])
+        self.assertNotEqual(receipts[0]['title'],receipts[1]['title'])
+        self.assertNotEqual(receipts[0]['approval_id'],receipts[1]['approval_id'])
+
+    def test_history_seeding_preserves_separate_internship_and_requires_fact_review(self):
+        self.profile['application_history']=dict(employment=[dict(id='internship',company='Fixture Research',title='Intern',employment_type='internship',confirmed=True,start_month='2024-01',end_month='2024-07'),dict(id='unconfirmed',company='Unconfirmed',title='Engineer',confirmed=False)],education=[dict(id='college',institution='Fixture School',degree='B.Tech',confirmed=True)])
+        inventory=self.documents.seed(self.documents.inventory()['revision'])
+        history=[fact for fact in inventory['facts'] if fact['source'].get('key','').startswith('history.')]
+        self.assertEqual(len(history),2)
+        self.assertEqual(history[0]['kind'],'internship')
+        self.assertTrue(all(not fact['confirmed'] for fact in history))
+        self.assertTrue(any(fact['text']=='6 months of full-time experience' for fact in inventory['facts']))
 
     def test_revocation_expiry_source_changes_and_integrity_are_enforced(self):
         receipt=self.documents.bind_application(self.draft['id'],self.form_url,True)['receipt']

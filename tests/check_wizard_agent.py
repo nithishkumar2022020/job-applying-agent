@@ -57,7 +57,22 @@ def main():
         setup();page.evaluate("document.querySelector('form').id='fixture-form';const label=document.createElement('label');label.textContent='External resume';label.innerHTML+='<input type=file required form=fixture-form>';document.body.append(label)")
         result=run();assert result['state']=='needs_input' and result['steps']==0,result
         assert any('External resume' in label for label in result['missing'])
-        assert len(traffic)==8,traffic
+        for control in ['<input aria-required=true id=unknown>','<input aria-required=true role=combobox value=Gurugram id=unknown>','<input type=checkbox aria-required=true id=unknown>','<input type=file aria-required=true id=unknown>','<input aria-invalid=true value="Existing invalid answer" id=unknown>']:
+            setup();page.locator('form').evaluate("(node,control)=>node.insertAdjacentHTML('beforeend','<label>Employer-specific required answer'+control+'</label>')",control)
+            result=run();assert result['state']=='needs_input' and result['steps']==0,result
+            assert any('Employer-specific required answer' in label for label in result['missing'])
+        setup()
+        page.locator('form').evaluate("node=>node.insertAdjacentHTML('beforeend','<section><label>Resume<input type=file id=saved-resume required style=display:none></label><span>employer-saved.pdf</span><button type=button title=\"Delete file\"><svg width=16 height=16></svg></button><button type=button>Replace</button></section>')")
+        result=run()
+        assert result['state']=='needs_input' and result['steps']==0,result
+        assert any('Resume (employer-saved attachment detected; verify manually)'==label for label in result['missing']),result
+        assert page.evaluate('window.nextClicks===0&&window.submissions===0')
+        page.locator('form').evaluate("node=>{const button=document.createElement('button');button.type='button';button.textContent='Submit application';button.onclick=()=>window.submissions++;node.append(button)}")
+        result=run()
+        assert result['state']=='final_review' and result['steps']==0,result
+        assert any('employer-saved attachment detected' in label for label in result['missing']),result
+        assert page.evaluate('window.nextClicks===0&&window.submissions===0')
+        assert len(traffic)==14,traffic
         browser.close()
     print('PASS: approved multi-step contact/history/education fill to final review, required-answer pause/resume, no progress/cross-origin refusal, bounded clicks, stalled-step no retry and zero submissions')
 

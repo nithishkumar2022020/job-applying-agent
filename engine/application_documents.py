@@ -15,6 +15,9 @@ from engine.events import EventLog
 from engine.job_evidence import role_sections
 from engine.job_identity import canonical_url
 from engine.profile_records import validate_history
+from engine.resume_source import preserved_resume
+from engine.latex_documents import render_cover_letter, render_resume
+from engine.document_archive import archive_draft
 
 KINDS = {'name', 'contact', 'education', 'experience', 'internship', 'project', 'skill', 'note'}
 VARIANTS = ('resume', 'cover_letter')
@@ -166,7 +169,9 @@ class ApplicationDocuments:
             add('history.employment.'+record['id'],'internship' if internship else 'experience','Confirmed work history',value)
         for record in history['education']:
             if record['confirmed']:
-                add('history.education.'+record['id'],'education','Confirmed education history',', '.join(record[key] for key in ('degree','field_of_study','institution') if record.get(key)))
+                value=', '.join(record[key] for key in ('degree','field_of_study','institution') if record.get(key))
+                dates=' - '.join(record[key] for key in ('start_month','end_month') if record.get(key))
+                add('history.education.'+record['id'],'education','Confirmed education history',value+(' · '+dates if dates else ''))
         existing = {fact['id']: fact for fact in inventory['facts']}
         for fact in proposed:
             old = existing.get(fact['id'])
@@ -310,12 +315,24 @@ class ApplicationDocuments:
             return -len(vocabulary.intersection(re.findall(r'[a-z][a-z0-9+#.]{2,}', fact['text'].lower())))
         selected = []
         sections = []
+        profile=self.profile();education=profile.get('education',{})
+        def comparable(value,key):
+            normalized=re.sub(r'[^a-z0-9]','',str(value or '').casefold().replace('&','and'))
+            if key=='degree' and normalized in ('btech','bacheloroftechnology'):return 'btech'
+            if key=='field_of_study' and normalized in ('ece','electronicsandcommunicationengineering'):return 'ece'
+            return normalized
+        history_keys={fact.get('source',{}).get('key') for fact in facts}
+        duplicate_education=any(record['confirmed'] and 'history.education.'+record['id'] in history_keys
+            and all(education.get(key) and record.get(key) and comparable(education[key],key)==comparable(record[key],key) for key in ('institution','degree','field_of_study'))
+            and education.get('graduation_year') and str(education['graduation_year'])==record.get('end_month','')[:4]
+            for record in validate_history(profile.get('application_history',{}))['education'])
+        duplicates={fact['id'] for fact in facts if duplicate_education and fact.get('source',{}).get('kind')=='profile' and fact['source'].get('key')=='education' and not fact.get('edited') and fact['text']==fact['source'].get('excerpt')}
         for kind, heading, maximum in [('experience', 'Professional experience', 5), ('internship', 'Internship experience', 4),
                                         ('project', 'Projects', 5), ('education', 'Education', 3), ('skill', 'Skills', 18), ('note', 'Additional verified details', 2)]:
-            chosen = sorted([fact for fact in facts if fact['kind'] == kind], key=rank)[:maximum]
+            chosen = sorted([fact for fact in facts if fact['kind'] == kind and fact['id'] not in duplicates], key=rank)[:maximum]
             selected.extend(chosen)
             if chosen:
-                entries = [dict(heading='' if fact['label'].lower() in (heading.lower(), 'full-time experience', 'internship experience') else fact['label'], subtitle='', bullets=[fact['text']]) for fact in chosen]
+                entries = [dict(heading='' if fact['label'].lower() in (heading.lower(), 'full-time experience', 'internship experience', 'confirmed work history', 'confirmed education history') else fact['label'], subtitle='', bullets=[fact['text']]) for fact in chosen]
                 if kind == 'skill':
                     entries = [dict(heading='', subtitle='', bullets=[', '.join(fact['text'] for fact in chosen)])]
                 sections.append(dict(heading=heading, entries=entries))
@@ -328,19 +345,30 @@ class ApplicationDocuments:
         paragraphs += ['I would welcome the opportunity to discuss how this background relates to the role.', 'Thank you for your consideration.', 'Sincerely,', name]
         letter = dict(name=name, contact=contact, sections=[dict(heading='Application for '+identity['title'], entries=[dict(heading='', subtitle='', bullets=paragraphs)])])
         from engine.document_pdf import render_document
+        preserved = preserved_resume(self.base, Path(self.store.path).parent)
         artifacts = {}
+        archive_variants = {}
         for variant, document in [('resume', resume), ('cover_letter', letter)]:
-            content = render_document(document, variant)
+            source = None
+            if preserved:
+                content, source = (preserved[0], preserved[2]) if variant == 'resume' else render_cover_letter(document, preserved[2])
+                if variant == 'resume' and preserved[3].get('compile_resume') is True:
+                    content, source = render_resume(preserved[2])
+            else:
+                content = render_document(document, variant)
             identifier = self.private_file(content, '.pdf')
             stem = re.sub(r'[^A-Za-z0-9_-]+', '_', identity['company']+'_'+identity['title'])[:80].strip('_') or 'application'
             artifacts[variant] = dict(sha256=identifier, filename=stem+'_'+variant+'.pdf', bytes=len(content), pages=len(PdfReader(io.BytesIO(content)).pages))
+            if source is not None:
+                artifacts[variant]['source_sha256'] = self.private_file(source, '.tex')
+                archive_variants[variant] = dict(pdf=content, tex=source, filename=artifacts[variant]['filename'])
         omitted = [fact for fact in facts if fact not in selected and fact['kind'] not in ('name', 'contact')]
         warnings = list(identity['warnings'])
         pending = sum(not fact['confirmed'] and not fact.get('superseded') for fact in inventory['facts'])
         if pending:
             warnings.append(str(pending)+' current inventory facts remain unconfirmed and are not included; this pair may not represent your complete background.')
         if omitted:
-            warnings.append(str(len(omitted))+' confirmed facts were omitted by section limits. Review every omission before approving; no included statement was shortened.')
+            warnings.append(str(len(omitted))+' confirmed facts were omitted by duplicate-summary checks or section limits. Review every omission before approving; no included statement was shortened.')
         work = [fact for fact in selected if fact['kind'] in ('experience', 'internship')]
         if not work or all(fact['source'].get('key') in ('experience.months', 'internship.months') for fact in work):
             warnings.append('Work history is incomplete: no detailed employer/title/date entries were supplied. Duration totals are not a substitute for employment history; add and confirm accurate details manually.')
@@ -350,12 +378,24 @@ class ApplicationDocuments:
         draft = dict(id=str(uuid.uuid4()), revision=1, created_at=datetime.now(timezone.utc).isoformat(), status='draft', engine='deterministic-v1', inventory_revision=revision,
                      profile_hash=inventory['profile_hash'], job=identity, job_hash=job_hash, artifacts=artifacts,
                      included_fact_ids=[fact['id'] for fact in selected], omitted_fact_ids=[fact['id'] for fact in omitted],
-                     omitted_facts=[dict(id=fact['id'], label=fact['label'], text=fact['text'], source=fact['source'], reason='Section relevance/count limit') for fact in omitted],
+                     omitted_facts=[dict(id=fact['id'], label=fact['label'], text=fact['text'], source=fact['source'], reason='Duplicate education summary represented by confirmed dated history' if fact['id'] in duplicates else 'Section relevance/count limit') for fact in omitted],
                      letter_fact_ids=[fact['id'] for fact in relevant],
                      letter_omitted_fact_ids=[fact['id'] for fact in facts if fact not in relevant and fact['kind'] not in ('name', 'contact')],
                      evidence=[dict(id=fact['id'], label=fact['label'], text=fact['text'], source=fact['source'], edited=bool(fact.get('edited'))) for fact in selected],
                      warnings=list(dict.fromkeys(warnings)), alignment=alignment, alignment_note='Required/preferred labels reflect explicit role wording only; otherwise mentioned. Supported means a confirmed keyword reference, not expertise or eligibility. Missing means no confirmed evidence; the vocabulary is bounded, not exhaustive.', changes=['Only confirmed facts included; resume statements retained verbatim', 'Cover letter adds neutral first-person grammar to supported facts only', 'Relevant facts reordered by role-content overlap', 'Full-time and internship experience remain separate'],
                      submission_status='not_submitted')
+        if preserved:
+            draft['resume_source'] = preserved[1]
+            draft['included_fact_scope'] = 'Cover-letter preparation and role analysis only; the supplied resume is separate candidate-provided evidence.'
+            draft['changes'] = ['Resume PDF preserved byte-for-byte from the pinned candidate-supplied LaTeX master; no layout changes or job-specific tailoring',
+                                'Cover letter composed from confirmed inventory facts; resume claims were not imported or reconciled into the profile']
+            if preserved[3].get('compile_resume') is True:
+                draft['resume_rendering'] = 'fresh_latex_compilation'
+                draft['changes'][0] = 'Resume freshly compiled from the pinned candidate-supplied LaTeX source; source wording and layout unchanged, not automatically tailored'
+            draft['warnings'].insert(0, 'Review every claim in the supplied resume separately. Inventory confirmations and omission lists do not verify its contents. It contains '+str(preserved[1]['pages'])+' page(s); no text or sections were removed to force one page.')
+            if preserved[3].get('archive_root'):
+                destination, manifest = archive_draft(preserved[3]['archive_root'], identity['company'], identity['title'], draft['id'], archive_variants)
+                draft['local_archive'] = dict(path=str(destination), status=manifest['status'])
         self._save(draft)
         EventLog(self.store).write('Private resume and cover-letter PDFs prepared for review; no attachment or submission', category='documents')
         return draft
@@ -392,6 +432,9 @@ class ApplicationDocuments:
         return draft
 
     def current(self, draft):
+        preserved = preserved_resume(self.base, Path(self.store.path).parent)
+        if draft.get('resume_source') != (preserved[1] if preserved else None):
+            raise ValueError('Resume format/source changed; prepare and review a fresh document pair before automatic use.')
         inventory = self.inventory()
         if inventory['revision'] != draft['inventory_revision'] or profile_digest(self.profile()) != draft['profile_hash']:
             raise ValueError('Inventory/profile changed; this document approval is stale. Prepare a fresh draft.')
@@ -438,6 +481,7 @@ class ApplicationDocuments:
         for variant in VARIANTS:
             self.file(draft_id, variant, approved=True)
         return dict(schema_version=1, approval_id=draft['approval_id'], job_url=draft['job']['url'],
+                    company=draft['job'].get('company'), title=draft['job'].get('title'),
                     files={variant: {key: draft['artifacts'][variant][key] for key in ('filename', 'sha256', 'bytes')} for variant in VARIANTS})
 
     def approval_check(self, approval_id, variant, job_url, sha256, filename):
@@ -448,7 +492,8 @@ class ApplicationDocuments:
                 raise ValueError('PDF does not match the approved artifact')
         except (ValueError, OSError):
             return dict(valid=False, message='Job, facts or PDF changed; approval is invalid. Prepare and approve current documents.')
-        return dict(valid=True, approval_id=approval_id, variant=variant, job_url=job_url, sha256=sha256, filename=filename)
+        return dict(valid=True, approval_id=approval_id, variant=variant, job_url=job_url, sha256=sha256, filename=filename,
+                    company=draft['job'].get('company'), title=draft['job'].get('title'))
 
     def application_url(self,value):
         from engine.field_learning import scopes

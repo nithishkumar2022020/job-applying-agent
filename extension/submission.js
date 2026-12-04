@@ -1,5 +1,5 @@
 (() => {
-  if(globalThis.RoleAtlasSubmission?.api_version===2)return;
+  if(globalThis.RoleAtlasSubmission?.api_version===3)return;
   globalThis.RoleAtlasSubmission?.cancel?.();
   let plan=null, observer=null, timer=null;
   const labels=new Set(['submit application','submit my application','send application']);
@@ -85,7 +85,8 @@
       if(current.issue)return handoff(current.issue);
       const token=crypto.randomUUID(), expires_at=Date.now()+60000;
       plan={...current,token,url:location.href,started:performance.now(),expires_at,
-        snapshot:snapshot(current),nodes:[current.form,...current.form.querySelectorAll('*'),...current.controls]};
+        snapshot:snapshot(current),nodes:[current.form,...current.form.querySelectorAll('*'),...current.controls],
+        files:current.controls.filter(element=>element.files).map(element=>({element,files:[...element.files]}))};
       observer=new MutationObserver(cancel);
       observer.observe(document.documentElement,{subtree:true,attributes:true,childList:true,characterData:true});
       document.addEventListener('input',changed,true);
@@ -104,11 +105,12 @@
       if(fresh.issue)return handoff(fresh.issue);
       const nodes=[fresh.form,...fresh.form.querySelectorAll('*'),...fresh.controls];
       if(fresh.button!==current.button||fresh.form!==current.form||nodes.length!==current.nodes.length||
-        nodes.some((node,index)=>node!==current.nodes[index])||snapshot(fresh)!==current.snapshot)return handoff('Form, values, attachment, consent or button changed. Preview and inspect again.');
+        nodes.some((node,index)=>node!==current.nodes[index])||snapshot(fresh)!==current.snapshot||
+        current.files.some(entry=>entry.element.files.length!==entry.files.length||[...entry.element.files].some((file,index)=>file!==entry.files[index])))return handoff('Form, values, attachment, consent or button changed. Preview and inspect again.');
     }catch{return handoff('Unable to recheck the form safely. Review and submit manually.');}
     try{HTMLElement.prototype.click.call(current.button);}
     catch{return {status:'submission_attempted_unconfirmed',message:'One approved click was attempted but raised an error. No confirmation is inferred. Check the employer site yourself; no retry.'};}
     return {status:'submission_attempted_unconfirmed',message:'One approved final-button click was attempted. No confirmation is inferred and nothing is marked submitted. Check the employer site yourself; no retry.'};
   }
-  globalThis.RoleAtlasSubmission={api_version:2,preview,submit,cancel};
+  globalThis.RoleAtlasSubmission={api_version:3,preview,submit,cancel};
 })();

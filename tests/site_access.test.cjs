@@ -29,3 +29,26 @@ test('existing granted host patterns are reused; no permission is requested',asy
   assert.deepEqual(registration[0].matches,['https://careers.fixture.invalid/*']);
   assert.equal(registration[0].allFrames,false);assert.deepEqual(registration[0].js,['form-assistant.js']);
 });
+
+test('concurrent startup and permission reconciliation never duplicate registrations',async()=>{
+  let registered=[],registrations=0,origins=['https://careers.fixture.invalid/*'];
+  const api={storage:{local:{},session:{}},permissions:{getAll:async()=>({origins:[...origins]})},scripting:{
+    getRegisteredContentScripts:async()=>{await new Promise(resolve=>setTimeout(resolve,5));return structuredClone(registered);},
+    registerContentScripts:async scripts=>{assert.equal(registered.length,0,'duplicate script registration');registered=structuredClone(scripts);registrations++;},
+    unregisterContentScripts:async()=>{registered=[];}
+  }};
+  await Promise.all([reconcile(api),reconcile(api),reconcile(api)]);
+  assert.equal(registrations,1);assert.equal(registered.length,1);
+  origins=[];await Promise.all([reconcile(api),reconcile(api)]);
+  assert.deepEqual(registered,[]);
+});
+
+test('failed registration does not poison later reconciliation',async()=>{
+  let attempts=0,registered=[];
+  const api={storage:{local:{},session:{}},permissions:{getAll:async()=>({origins:['https://careers.fixture.invalid/*']})},scripting:{
+    getRegisteredContentScripts:async()=>registered,
+    registerContentScripts:async scripts=>{if(++attempts===1)throw Error('Fixture registration failure');registered=structuredClone(scripts);}
+  }};
+  await assert.rejects(reconcile(api),/registration failure/);
+  await reconcile(api);assert.equal(registered.length,1);assert.equal(attempts,2);
+});

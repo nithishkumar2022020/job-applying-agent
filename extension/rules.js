@@ -19,7 +19,7 @@
     linkedin:['linkedin','linkedin profile','linkedin url','linkedin profile url','linkedin profile link'],
     github:['github','github profile','github url','github profile url','github profile link'],
     portfolio:['portfolio','portfolio url','portfolio website','personal website','personal website url','website','website url'],
-    city:['city','current city','city of residence','residential city'], state:['state','state province','current state','state of residence','province'],
+    city:['city','current city','city of residence','residential city','location city'], state:['state','state province','current state','state of residence','province'],
     country:['country','country of residence','current country','residential country'],
     address_line1:['address','street address','address line 1','address line one','current address','residential address'],
     address_line2:['address line 2','address line two','current address line 2'],
@@ -43,12 +43,16 @@
       .replace(/e[-_ ]?mail/g,'email').replace(/linked in/g,'linkedin').replace(/git hub/g,'github').replace(/\bfulltime\b/g,'full time').replace(/&/g,' and ').replace(/[_*:\-?()[\]/.,]/g,' ')
       .replace(/\b(optional|required|mandatory)\b/g,' ').replace(/\s+/g,' ').trim();
   }
+  function employerNotice(text) {
+    return /^(?:what is your |please (?:enter|provide) your |your )?(?:official )?notice period(?: in (?:days|weeks|months))? (?:with|at) your current employer(?: in (?:days|weeks|months))?$/.test(normalize(text));
+  }
   function blockedReason(field) {
     const all=[field.label,field.ariaLabel,field.labelledBy,field.placeholder,field.context,field.name,field.id].map(normalize).join(' ');
     if (/\b(reference|references|referee|referees|ref|refs|emergency|referral|manager|supervisor|parent|spouse|father|mother|recruiter|guardian)\b/.test(all)) return 'Third-party contact details are not your candidate details';
-    if (/\b(password|salary|ctc|compensation|pay|remuneration|wages?|earnings|income|stipend|sponsor|sponsorship|work permit|right to work|citizenship|visa|authorized|authorised|authorization|authorisation|disability|gender|ethnicity|race|veteran|consent|agree|certify|declaration|birth|religion|caste|marital|pronouns|otp|verification code|security code|aadhaar|aadhar|ssn|passport number|pan number)\b/.test(all)) return 'Sensitive, compensation or attestation question; answer it yourself';
+    if (/\b(password|salary|ctc|compensation|pay|remuneration|wages?|earnings|income|stipend|sponsor|sponsorship|work permit|right to work|citizenship|visa|authorized|authorised|authorization|authorisation|disability|gender|ethnicity|race|veteran|consent|agree|certify|declaration|birth|religion|caste|marital|pronouns|otp|verification code|security code|aadhaar|aadhar|ssn|passport number|pan number)\b|\b(?:legally (?:work|(?:eligible|able|permitted) to work)|(?:able|eligible|permitted) to legally work)\b/.test(all)) return 'Sensitive, compensation or attestation question; answer it yourself';
     const primary=normalize(field.label||field.ariaLabel||field.labelledBy||'');
-    if (/\b(company|employer)\b/.test(all)&&!aliases.current_employer.includes(primary)&&!aliases.current_job_title.includes(primary)) return 'Employment/company details are not inferred from personal contact details';
+    if(employerNotice(primary)&&/\b(previous|former|prior|past|reference|referee|manager|supervisor)\b/.test(normalize(field.context)))return 'Current notice period is not a historical or third-party employment detail';
+    if (/\b(company|employer)\b/.test(all)&&!aliases.current_employer.includes(primary)&&!aliases.current_job_title.includes(primary)&&!employerNotice(primary)) return 'Employment/company details are not inferred from personal contact details';
     if ((aliases.current_employer.includes(primary)||aliases.current_job_title.includes(primary))&&/\b(previous|former|prior|past|reference)\b/.test(normalize(field.context)))return 'Current employment is not a previous or third-party job record';
     if (/\b(why|describe|explain|motivation|cover letter|tell us|essay)\b/.test(all)) return 'Written screening answer is not inferred from a basic profile';
     return null;
@@ -113,6 +117,7 @@
   function matchField(field) {
     const blocked=blockedReason(field);
     if(blocked)return {key:null,confidence:0,reason:blocked,blocked:true};
+    if(employerNotice(field.label||field.ariaLabel||field.labelledBy||''))return {key:'notice_days',confidence:.88,reason:'Current-employer notice question: review your saved notice period; this does not confirm an employer or contractual obligation'};
     const linkLabel=String(field.label||field.ariaLabel||field.labelledBy||'');
     if((/\//.test(linkLabel)||/\bor\b/i.test(linkLabel))&&/^(?:github (?:or )?portfolio|portfolio (?:or )?github)(?: url| link| profile)?$/.test(normalize(linkLabel)))return {key:'portfolio',alternatives:['github'],confidence:1,reason:'This field explicitly accepts either your saved portfolio or GitHub URL'};
     const label=normalize(field.label), context=normalize(field.context);
@@ -154,7 +159,7 @@
     return best;
   }
   function fieldKey(label,autocomplete='',context='') {return matchField({label,autocomplete,context}).key;}
-  function optionMatch(key,value,options) {
+  function optionMatch(key,value,options,context={}) {
     const usable=options.filter(option=>!option.disabled&&String(option.value)!==''&&!/^(select|choose|please select)\b/.test(normalize(option.text)));
     const raw=String(value).trim().toLowerCase();
     const exact=usable.filter(option=>String(option.text).trim().toLowerCase()===raw);
@@ -172,6 +177,20 @@
     };
     const target=canonical(value), matching=usable.filter(option=>canonical(option.text)===target);
     if(matching.length===1)return matching[0];
+    if(key==='city'&&typeof context.state==='string'&&context.state.trim()&&typeof context.country==='string'&&context.country.trim()){
+      const located=usable.filter(option=>{
+        const parts=String(option.text).split(',').map(normalize);
+        return parts.length===3&&parts[0]===normalize(value)&&parts[1]===normalize(context.state)&&parts[2]===normalize(context.country);
+      });
+      if(located.length===1)return located[0];
+    }
+    if(key==='country'&&/^\+\d{1,4}$/.test(context.phone_country_code||'')){
+      const paired=usable.filter(option=>{
+        const parts=String(option.text).trim().match(/^(.+?)\s*(?:\((\+\d{1,4})\)|(\+\d{1,4}))$/);
+        return parts&&normalize(parts[1])===normalize(value)&&(parts[2]||parts[3])===context.phone_country_code;
+      });
+      if(paired.length===1)return paired[0];
+    }
     if(['full_time_years','full_time_months','notice_days','graduation_year'].includes(key)){
       const amount=Number(value);
       const numeric=usable.filter(option=>{

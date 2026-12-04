@@ -34,7 +34,7 @@
       if(result?.disabled){stop();return;}
       if(!result?.available&&!result?.panel_url)return false;
       show();
-      if(Number.isInteger(result.filled))summary.textContent=result.filled+' fields filled · '+(result.required||0)+' required answers remain'+(result.unsupported?' · '+result.unsupported+' controls need review':'');
+      if(Number.isInteger(result.filled))summary.textContent=result.filled+' fields filled · '+(result.required||0)+' scanned required fields need attention'+(result.unsupported?' · '+result.unsupported+' controls need review':'')+' · Documents and final review are separate';
       else if(result.message)summary.textContent=result.message;
       if(result.panel_url?.startsWith(chrome.runtime.getURL('popup.html')+'?panel=')&&(open||!minimised)){
         frame.src=result.panel_url;frame.hidden=false;expanded=true;
@@ -64,7 +64,7 @@
   chrome.runtime.onMessage?.addListener(message=>{
     if(message?.type==='roleatlas-disable-detector'){globalThis.WranglerApply?.cancel?.();stop();}
     if(message?.type==='roleatlas-known-preference'&&summary){summary.textContent=message.enabled?'Saved details fill first on detected forms. Unknown answers and submission stay yours.':'Automatic filling paused. Use Fill saved details for a deliberate pass.';if(!message.enabled)globalThis.WranglerApply?.cancel?.();}
-    if(message?.type==='roleatlas-assistant-progress'&&summary)summary.textContent=message.filled+' fields filled · '+message.required+(message.required===1?' required answer missing':' required answers missing');
+    if(message?.type==='roleatlas-assistant-progress'&&summary)summary.textContent=message.filled+' fields filled · '+message.required+' scanned required fields need attention · Documents and final review are separate';
   });
   document.addEventListener('visibilitychange',schedule);window.addEventListener('popstate',schedule);window.addEventListener('focus',schedule);
   globalThis.RoleAtlasFormDetector={stop};schedule();

@@ -1,8 +1,10 @@
-if(typeof importScripts==='function')importScripts('site-access.js');
-else if(typeof require==='function')globalThis.RoleAtlasSiteAccess=require('./site-access.js');
+if(typeof importScripts==='function')importScripts('site-access.js','wizard-runner.js');
+else if(typeof require==='function'){globalThis.RoleAtlasSiteAccess=require('./site-access.js');globalThis.RoleAtlasWizardRunner=require('./wizard-runner.js');}
+const wizardRunner=globalThis.chrome?.runtime?RoleAtlasWizardRunner.create(chrome):null;
 const knownFlights=new Set();
 const automaticKeys=new Set(['first_name','middle_name','last_name','full_name','email','phone','national_phone','phone_country_code','linkedin','github','portfolio','city','state','country','address_line1','address_line2','postal_code','degree','field_of_study','institution','graduation_year','full_time_months','full_time_years','notice_days']);
 async function fillKnownFields(sender, saved, api) {
+  if(wizardRunner&&await wizardRunner.running(sender.tab.id))return {message:'Bounded step assistance is active. Open the assistant for progress or Stop.'};
   if(saved.roleatlasKnownFirst!==true)return {message:'Enable known-fields-first in the assistant to fill saved details automatically. Employers may autosave.'};
   if(knownFlights.has(sender.tab.id))return {message:'Filling known fields is already in progress.'};
   knownFlights.add(sender.tab.id);
@@ -58,10 +60,17 @@ async function openDetectedAssistant(message, sender, api=chrome) {
   return {opened:false,available:true,panel_url:await RoleAtlasSiteAccess.panel(sender,api,progress),...progress};
 }
 if(globalThis.chrome?.runtime?.onMessage) chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+  if(['roleatlas-wizard-start','roleatlas-wizard-status','roleatlas-wizard-stop','roleatlas-wizard-checkpoint','roleatlas-wizard-document-preview'].includes(message?.type)){wizardRunner.handle(message,sender).then(reply).catch(error=>reply({error:typeof error.message==='string'?error.message.replace(/https?:\/\/\S+/g,'[application URL]').slice(0,700):'Application assistance failed safely. Review the current page, local connection and approved document selection.'}));return true;}
   if(message?.type==='roleatlas-validate-panel'){RoleAtlasSiteAccess.validate(message,sender,chrome).then(reply).catch(()=>reply({valid:false}));return true;}
   if(message?.type==='roleatlas-reconcile-sites'&&sender.id===chrome.runtime.id&&sender.url?.startsWith(chrome.runtime.getURL('popup.html'))){RoleAtlasSiteAccess.reconcile(chrome).then(()=>reply({ok:true})).catch(()=>reply({ok:false}));return true;}
   openDetectedAssistant(message,sender).then(reply).catch(()=>reply({opened:false}));return true;
 });
+if(wizardRunner){
+  chrome.tabs.onUpdated?.addListener((tabId,change)=>wizardRunner.updated(tabId,change).catch(()=>{}));
+  chrome.tabs.onRemoved?.addListener(tabId=>wizardRunner.removed(tabId).catch(()=>{}));
+  chrome.tabs.onActivated?.addListener(info=>wizardRunner.activated(info.tabId).catch(()=>{}));
+  chrome.windows?.onFocusChanged?.addListener(windowId=>wizardRunner.focusChanged(windowId).catch(()=>{}));
+}
 if(globalThis.chrome?.runtime?.onInstalled){
   chrome.runtime.onInstalled.addListener(()=>RoleAtlasSiteAccess.reconcile(chrome).catch(()=>{}));
   chrome.runtime.onStartup?.addListener(()=>RoleAtlasSiteAccess.reconcile(chrome).catch(()=>{}));

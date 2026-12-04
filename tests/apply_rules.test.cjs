@@ -2,6 +2,40 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const rules = require('../extension/rules.js');
 
+test('Greenhouse current-city label maps without confusing preferred or historical places',()=>{
+  assert.equal(rules.matchField({label:'Location (City)*'}).key,'city');
+  for(const context of ['Preferred job location','Previous employer address','School address'])assert.equal(rules.matchField({label:'Location (City)*',context}).key,null);
+  for(const label of ['Are you able to legally work in the region you are applying for?','Are you legally able to work in India?','Are you eligible to legally work?'])assert.equal(rules.matchField({label}).blocked,true);
+});
+
+test('current-employer notice period proposes only the saved notice with individual review',()=>{
+  for(const label of ['What is your official notice period with your current employer?','Notice period in days with your current employer','Your notice period at your current employer in months']){
+    const match=rules.matchField({label});
+    assert.equal(match.key,'notice_days',label);
+    assert.ok(match.confidence<.9,label);
+    assert.match(match.reason,/does not confirm an employer/);
+  }
+  assert.equal(rules.matchField({ariaLabel:'What is your official notice period with your current employer?'}).key,'notice_days');
+  for(const field of [
+    {label:'Notice period with your previous employer'},
+    {label:'What is your official notice period with your current employer?',context:'Previous employment'},
+    {label:'What is your official notice period with your current employer?',name:'expectedSalary'},
+    {label:'Notice period with your current employer and permission to contact them'},
+    {label:'Will you agree to shorten your notice period with your current employer?'},
+    {label:'Current employer email',autocomplete:'email'},
+  ])assert.equal(rules.matchField(field).key,null,JSON.stringify(field));
+});
+
+test('decorated current-city choices require the saved state and country and remain unique',()=>{
+  const options=texts=>texts.map((text,index)=>({text,value:String(index)}));
+  const context={state:'Telangana',country:'India'};
+  const target='Hyderabad, Telangana, India';
+  assert.equal(rules.optionMatch('city','Hyderabad',options([target,'Hyderabad, Sindh, Pakistan']),context).text,target);
+  for(const missing of [{},{state:'Telangana'},{country:'India'},{state:'Sindh',country:'India'},{state:'Telangana',country:'Pakistan'}])assert.equal(rules.optionMatch('city','Hyderabad',options([target]),missing),null);
+  for(const choices of [[target,target],['Secunderabad, Telangana, India'],['Hyderabad, India'],['Hyderabad, Telangana, India, Asia'],['Hyderabad - Telangana - India'],['Greater Hyderabad, Telangana, India']])assert.equal(rules.optionMatch('city','Hyderabad',options(choices),context),null);
+  assert.equal(rules.optionMatch('city','Hyderabad',[{text:target,value:'disabled',disabled:true}],context),null);
+});
+
 test('site-independent HTTPS forms, not known ATS lookalikes or insecure pages', () => {
   assert.equal(rules.supported('https://jobs.lever.co/example/job'), true);
   assert.equal(rules.supported('https://job-boards.greenhouse.io/example/jobs/123'), true);
@@ -9,6 +43,17 @@ test('site-independent HTTPS forms, not known ATS lookalikes or insecure pages',
   assert.equal(rules.supported('https://careers.example.invalid/application'),true);
   assert.equal(rules.supported('https://www.linkedin.com/jobs'),true);
   for (const url of ['https://jobs.lever.co.evil.invalid/', 'http://jobs.lever.co/example', 'javascript:alert(1)', 'https://user:pass@example.invalid']) assert.equal(rules.supported(url), false);
+});
+
+test('compound country/dial labels require both saved facts and a unique option',()=>{
+  const choices=[{text:'India +91',value:'india'},{text:'United States +1',value:'us'},{text:'Canada +1',value:'canada'}];
+  assert.equal(rules.optionMatch('country','India',choices,{phone_country_code:'+91'}).value,'india');
+  assert.equal(rules.optionMatch('country','India',choices),null);
+  assert.equal(rules.optionMatch('country','India',choices,{phone_country_code:'+1'}),null);
+  assert.equal(rules.optionMatch('country','India',[...choices,{text:'India+91',value:'duplicate'}],{phone_country_code:'+91'}),null);
+  assert.equal(rules.optionMatch('country','India',[{text:'India (+91)',value:'parentheses'}],{phone_country_code:'+91'}).value,'parentheses');
+  assert.equal(rules.optionMatch('country','India',[{text:'India remote +91',value:'wrong'}],{phone_country_code:'+91'}),null);
+  assert.equal(rules.optionMatch('phone_country_code','+1',choices),null);
 });
 test('conservative labels never guess third-party details, salary or skill years', () => {
   assert.equal(rules.fieldKey('First Name *'), 'first_name');

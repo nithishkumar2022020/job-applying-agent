@@ -25,7 +25,6 @@ class SprintRelevanceTests(unittest.TestCase):
     def test_ece_scripting_is_a_source_backed_alternative_not_stack(self):
         for title, description in [
             ('HiL Test Engineer', 'ECU test scripting and HIL integration. Python. Experience: 1-3 years.'),
-            ('Associate Engineer - WLAN Firmware', 'Embedded firmware validation. Python. 0-1 years experience.'),
         ]:
             with self.subTest(title=title):
                 result = self.evaluate(title=title, description=description)

@@ -19,7 +19,9 @@ The runtime independently refuses non-HTTPS/credential-bearing URLs and applies
 The parent owns trust checks and must verify the active tab ID/URL before each
 call. This module does not add permissions or change the popup/backend.
 
-Global API: `RoleAtlasSubmission.api_version === 2`. Re-injection cancels an older runtime's outstanding approval. Final button labels accept case and whitespace variations of “Submit application”, “Submit my application” and “Send application”; ambiguous “Submit”, “Apply”, “Next” and “Continue” remain manual-only. The displayed original label and all existing form/target/approval checks remain intact.
+Global API: `RoleAtlasSubmission.api_version === 3`. Re-injection cancels an older runtime's outstanding approval. Final button labels accept case and whitespace variations of “Submit application”, “Submit my application” and “Send application”; ambiguous “Submit”, “Apply”, “Next” and “Continue” remain manual-only. The displayed original label and all existing form/target/approval checks remain intact.
+
+Final approval also binds each native attachment to its exact in-memory File identity. A silent replacement invalidates approval even if filename, size, MIME type and modification time are identical. File bytes are not read or sent for this check; an unchanged attachment remains eligible. Replaced files require a fresh preview and approval.
 
 - `preview()` returns `{status:'preview', token, expires_at,
   expires_in_seconds:60, button_label, form_action, control_count, message}` or

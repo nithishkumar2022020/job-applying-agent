@@ -103,6 +103,15 @@ def role_sections(job):
     result = [dict(heading=clean_text(section.get('heading') or 'Role details'),
                  kind=section.get('kind') or section_kind(section.get('heading', '')),
                  text=clean_text(section.get('text'))) for section in sections if isinstance(section, dict) and section.get('text')]
+    generic = [section for section in result if section['heading'].casefold() == 'role details' and section['kind'] == 'role']
+    if generic:
+        original = description_sections(job.get('description', ''))
+        for section in generic:
+            literal = re.compile(r'(?<!\w)'+re.escape(section['text'])+r'(?!\w)',re.I)
+            contexts = {(part['heading'], part['kind']) for part in original
+                        if part['heading'].casefold() != 'role details' and literal.search(part['text'])}
+            if len(contexts) == 1:
+                section['heading'], section['kind'] = next(iter(contexts))
     if job.get('source_kind') == 'smartrecruiters':
         trailer = re.search(r'(?<![\d.])(\d+(?:\.\d+)?\s*(?:(?:[-–—]|to)\s*\d+(?:\.\d+)?)?\s*\+?\s*(?:years?|yrs?)\b)(?:\s+(?:of\s+)?experience)?\.?\s*Experience level\s*:', job.get('description', ''), re.I)
         if trailer:

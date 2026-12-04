@@ -78,17 +78,21 @@ class DocumentApiTests(unittest.TestCase):
         self.assertFalse(updated['confirmed'])
         self.assertEqual(self.client.post(prefix,json=payload).status_code,409)
 
-    def test_receipt_and_approval_check_keys_remain_exact(self):
+    def test_receipt_and_approval_check_add_trusted_role_metadata(self):
         inventory=self.service.seed(0)
         inventory=self.service.confirm(inventory['revision'],[fact['id'] for fact in inventory['facts']])
         draft=self.service.create(self.job['id'],inventory['revision'])
         approved=self.service.approve(draft['id'],1,True)
         receipt=self.client.get('/api/documents/drafts/'+draft['id']+'/receipt').json()
-        self.assertEqual(set(receipt),{'schema_version','approval_id','job_url','files'})
+        self.assertEqual(set(receipt),{'schema_version','approval_id','job_url','files','company','title'})
+        self.assertEqual(receipt['company'],self.job['company'])
+        self.assertEqual(receipt['title'],self.job['title'])
         metadata=receipt['files']['resume']
         values=dict(approval_id=approved['approval_id'],variant='resume',job_url=receipt['job_url'],sha256=metadata['sha256'],filename=metadata['filename'])
         response=self.client.post('/api/documents/approval-check',json=values).json()
-        self.assertEqual(set(response),{'valid',*values})
+        self.assertEqual(set(response),{'valid',*values,'company','title'})
+        self.assertEqual(response['company'],receipt['company'])
+        self.assertEqual(response['title'],receipt['title'])
         self.service.revoke(draft['id'])
         response=self.client.post('/api/documents/approval-check',json=values).json()
         self.assertEqual(set(response),{'valid','message'})

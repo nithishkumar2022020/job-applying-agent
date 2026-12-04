@@ -13,14 +13,24 @@
 
 - The known-first pass is limited to high-confidence, compatible, empty contact/address, supported education and explicitly scoped full-time experience/notice fields. It never overwrites employer answers.
 - Native text, email, phone, URL, textarea, number and uniquely matching native select controls are supported within the existing matching rules. Numeric units, step/range, date meaning, option uniqueness and GPA scales are checked. Six months is never rounded up to one year, nor substituted for skill-specific or internship experience.
+- A current-city suggestion formatted as `City, State, Country` can match only when all three components match saved facts and the option is unique. Missing state/country, duplicate options, a different country or a merely similar city name do not qualify. Custom menus retain explicit review and linked-option checks. This fills residence, not a preferred job location or relocation commitment.
 - Invalid units/steps/scales and values incompatible with an existing control are labelled **controls needing review**, not repeatedly asked as missing profile facts.
 - Grade fields, dates, uncertain/transformed values, radios and custom menus may require explicit value review even when a saved fact exists. Linked custom controls remain subject to their original supported-adapter checks and separate fill approval.
 - Existing saved employer-scoped mappings and exact-application answers remain reviewable proposals; this release does not silently auto-approve uncertain or generated screening answers.
-- Resume/cover-letter PDF attachment still requires an approved artifact/receipt, exact job/file/field binding and its own approval. Occupied, hidden, custom or framed upload controls remain manual.
+- Resume/cover-letter PDF attachment requires approved artifacts, job/file/field binding and upload approval. Approved PDFs/receipts now load directly from the private website without exports; see `APPROVED_PDF_SYNC.md`. Standard CSS-hidden native file inputs can work through a visible associated upload label. Occupied, explicitly hidden, unsupported custom or target-form-framed controls remain manual.
 - Final submission still requires a fresh separate approval. A requested click is not a confirmed application. Next/Apply/Submit are never clicked by the known-fields pass.
+- If a native file or an explicit Remove file/resume/cover-letter control appears during a filling pass, assistance stops and asks you to inspect attachments. Employers and other extensions may restore saved documents independently. Existing files are not automatically removed. Detection covers the active pass and a short settling period, not every custom uploader or later background event; always review the employer page before submission.
 - Login, CAPTCHA, rate limits, consent, sensitive choices, unverified qualifications and unsupported controls remain manual. No blocker bypass, external AI calls or inferred achievements are added.
 
 ## Reliability and privacy
+
+Numbered work and education questions are grouped by their actual history record.
+Missing records now ask you to review that entry in website Profile rather than
+offer a misleading global current-employer or contact mapping. The private
+learning service also rejects global mappings, reusable answers and scalar
+profile updates for these history-scoped controls. Confirmed history still syncs
+normally; unsupported date/widget explanations remain visible and are not
+presented as facts that saving a record can magically fix.
 
 - Only active, visible, focused top-level pages with granted access are processed. Contact-us, newsletter and login forms are excluded from application detection. Generic platform/domain detection is not proof that a particular application is supported.
 - Dynamic and multi-step forms are observed through bounded shape changes, including headings and labels. There are at most twelve automatic shape checks per application URL in the detector and worker; unchanged forms do not repeatedly open the assistant. A URL change resets that application's budget. Manual Review fields remains available when the automatic budget is exhausted.

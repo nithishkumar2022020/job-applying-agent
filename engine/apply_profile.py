@@ -7,11 +7,29 @@ from engine.profile_records import validate_history
 
 
 EXTENSION_FILES = ('manifest.json', 'rules.js', 'controls.js', 'profile-sync.js', 'field-learning.js', 'automatic-sites.js', 'form-assistant.js', 'background.js', 'site-access.js', 'CAREER_AGENT_LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'autofill.js', 'submission.js', 'attachment.js', 'popup.html', 'popup.css', 'popup-layout.js', 'popup.js',
-                   'answer-runtime.js', 'answer-drafts.js', 'answer-drafts.css', 'wizard.js', 'wizard-assistant.js', 'document-sync.js', 'icons/compass.svg', 'icons/icon-16.png', 'icons/icon-32.png', 'icons/icon-48.png', 'icons/icon-128.png')
+                   'answer-runtime.js', 'reviewed-choice.js', 'assistant-bridge.js', 'answer-drafts.js', 'answer-drafts.css', 'wizard.js', 'wizard-runner.js', 'wizard-assistant.js', 'document-sync.js', 'document-runner.js', 'icons/compass.svg', 'icons/icon-16.png', 'icons/icon-32.png', 'icons/icon-48.png', 'icons/icon-128.png')
 
 
 def validate_extra_profile(profile):
     if 'application_history' in profile:validate_history(profile['application_history'])
+    career=profile.get('career_details',{})
+    if not isinstance(career,dict):raise ValueError('Career preferences must be structured facts')
+    for name in ('current_ctc_inr','expected_ctc_inr'):
+        value=career.get(name)
+        if value is not None and (type(value) not in (int,float) or not math.isfinite(value) or value<0):raise ValueError('CTC amounts must be non-negative finite annual INR values or unknown')
+    preference=career.get('expected_compensation')
+    if preference is not None:
+        allowed={'currency','period','preference','fallback_min_inr','fallback_max_inr','single_amount_policy'}
+        if not isinstance(preference,dict) or set(preference)!=allowed or preference.get('currency')!='INR' or preference.get('period')!='year' or preference.get('preference')!='negotiable_then_range' or preference.get('single_amount_policy')!='ask_candidate':raise ValueError('Expected compensation must explicitly describe negotiable-then-range annual INR preferences; exact amounts require candidate input')
+        bounds=[preference['fallback_min_inr'],preference['fallback_max_inr']]
+        if any(type(value) not in (int,float) or not math.isfinite(value) or value<0 for value in bounds) or bounds[0]>bounds[1]:raise ValueError('Expected compensation range must have finite, ordered annual INR bounds')
+        if career.get('expected_ctc_inr') is not None:raise ValueError('Do not combine a fixed expected CTC with negotiable/range preferences')
+    authorization=profile.get('work_authorization',{})
+    if not isinstance(authorization,dict):raise ValueError('Work authorization must be structured facts')
+    for name in ('authorized_to_work','requires_sponsorship_now','requires_sponsorship_future'):
+        if name in authorization and type(authorization[name]) is not bool:raise ValueError('Work authorization and sponsorship facts must be explicit booleans')
+    for name in ('authorized_countries','sponsorship_scope_countries'):
+        if name in authorization and (not isinstance(authorization[name],list) or not 1<=len(authorization[name])<=20 or not all(isinstance(country,str) and country.strip() and len(country)<=100 for country in authorization[name])):raise ValueError('Authorization/sponsorship facts require an explicit country scope')
     for name in ('personal', 'socials', 'education', 'employment'):
         if name in profile and not isinstance(profile[name], dict):
             raise ValueError('Profile sections must be objects')

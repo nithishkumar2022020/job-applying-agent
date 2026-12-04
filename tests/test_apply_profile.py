@@ -30,6 +30,8 @@ class ApplyProfileTests(unittest.TestCase):
         archive = extension_archive(Path(__file__).resolve().parent.parent)
         with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
             self.assertEqual(set(zipped.namelist()), {'review-and-fill/' + filename for filename in EXTENSION_FILES})
+            self.assertIn('review-and-fill/reviewed-choice.js',zipped.namelist())
+            self.assertIn('review-and-fill/assistant-bridge.js',zipped.namelist())
             self.assertIn(b'CareerAgent contributors', zipped.read('review-and-fill/CAREER_AGENT_LICENSE.txt'))
             self.assertIn(b'1d5f668', zipped.read('review-and-fill/THIRD_PARTY_NOTICES.txt'))
             manifest = json.loads(zipped.read('review-and-fill/manifest.json'))

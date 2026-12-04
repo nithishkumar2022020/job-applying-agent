@@ -2,8 +2,27 @@
   const element=id=>document.getElementById(id);
   const status=text=>{element('learning-status').textContent=text;};
   function clear(){for(const id of ['learning-questions','learning-optional','learning-handoffs'])element(id)?.replaceChildren();for(const id of ['optional-questions','control-handoffs'])if(element(id))element(id).hidden=true;}
+  function historyQuestions(fields){
+    const groups=new Map();
+    for(const field of fields){
+      const scope=field.history_scope;if(!scope)continue;
+      const key=scope.kind+':'+scope.index;
+      if(!groups.has(key))groups.set(key,[]);groups.get(key).push(field);
+    }
+    for(const fields of groups.values()){
+      const scope=fields[0].history_scope,required=fields.some(field=>field.required),box=document.createElement('div');box.className='manual-field';
+      const heading=document.createElement('h3');heading.textContent=(required?'Required: ':'Optional: ')+(scope.kind==='employment'?'Work history':'Education history')+' entry '+scope.index;
+      const text=document.createElement('p');text.textContent='Please add or confirm this numbered record in your website Profile. It is not a global current-employer or contact answer. Saved confirmed records sync automatically; existing employer answers remain unchanged.';
+      const details=document.createElement('ul');
+      for(const field of fields){const item=document.createElement('li');item.textContent=field.label+': '+field.reason;details.append(item);}
+      const link=document.createElement('a');link.href='http://127.0.0.1:8011/#profile';link.target='_blank';link.rel='noopener noreferrer';link.textContent='Review work & education history';
+      box.append(heading,text,details,link);element(required?'learning-questions':'learning-optional').append(box);
+    }
+  }
   function outline(result){
+    historyQuestions(result.manual||[]);
     for(const field of result.manual||[]){
+      if(field.history_scope)continue;
       const box=document.createElement('div');box.className='manual-field';
       const missing=['missing_profile_value','unmatched_label'].includes(field.reason_code);
       const heading=document.createElement('h3');heading.textContent=missing?(field.required?'Required: ':'Optional: ')+field.label:'Review control: '+field.label;
@@ -76,8 +95,10 @@
       const rules=observed.questions.filter(item=>item.rule).map(item=>({field_id:item.field_id,...item.rule}));
       if(rules.length){const next=await invoke('applyLearning',{token,rules});if(preview?.token!==token||next.status!=='preview')return;renderPreview(next,false);token=next.token;result=next;}
       const questions=new Map(observed.questions.map(item=>[item.field_id,item]));
+      historyQuestions(result.manual||[]);
       const priority=field=>{const question=questions.get(field.id);return question?.can_update_profile&&profile.fields[question.suggested_key]===undefined?0:question?.can_map||question?.can_answer?1:2;};
       for(const field of [...result.manual||[]].sort((first,second)=>Number(Boolean(second.required))-Number(Boolean(first.required))||priority(first)-priority(second))){
+        if(field.history_scope)continue;
         const question=questions.get(field.id);
         if(question&&(question.can_update_profile||question.can_map||question.can_answer)&&['missing_profile_value','unmatched_label'].includes(field.reason_code)){
           element(field.required?'learning-questions':'learning-optional').append(card(field,question,token));

@@ -73,7 +73,7 @@ def main():
             checks += 1
 
         plan = load()
-        assert page.evaluate('RoleAtlasSubmission.api_version') == 2
+        assert page.evaluate('RoleAtlasSubmission.api_version') == 3
         assert plan['status'] == 'preview' and plan['control_count'] == 8, plan
         assert plan['expires_in_seconds'] == 60 and plan['button_label'] == 'Submit application'
         assert plan['form_action'] == 'https://fixture.example.invalid/receive'
@@ -153,6 +153,34 @@ def main():
         page.evaluate("""() => {
           const files=new DataTransfer();files.items.add(new File(['bb'],'changed.txt',{type:'text/plain',lastModified:2}));
           document.querySelector('[name=attachment]').files=files.files;
+        }""")
+        rejected(plan)
+        for replacement in ['b','a']:
+            plan = load(setup="""() => {
+              const files=new DataTransfer();files.items.add(new File(['a'],'resume.pdf',{type:'application/pdf',lastModified:123}));
+              document.querySelector('[name=attachment]').files=files.files;
+            }""")
+            page.evaluate("""content => {
+              const files=new DataTransfer();files.items.add(new File([content],'resume.pdf',{type:'application/pdf',lastModified:123}));
+              document.querySelector('[name=attachment]').files=files.files;
+            }""",replacement)
+            rejected(plan)
+        plan = load(setup="""() => {
+          const files=new DataTransfer();files.items.add(new File(['a'],'resume.pdf',{type:'application/pdf',lastModified:123}));
+          document.querySelector('[name=attachment]').files=files.files;
+        }""")
+        assert submit(plan)['status']=='submission_attempted_unconfirmed'
+        assert page.evaluate('[window.clicks,window.submissions]')==[1,1]
+        assert not page.locator('[name=consent]').is_checked()
+        checks+=1
+        plan = load(FORM.replace('<button type="submit">','<input type="file" name="secondAttachment"><button type="submit">'),setup="""() => {
+          for(const [index,node] of [...document.querySelectorAll('input[type=file]')].entries()){
+            const files=new DataTransfer();files.items.add(new File([String(index)],'document.pdf',{type:'application/pdf',lastModified:123}));node.files=files.files;
+          }
+        }""")
+        page.evaluate("""() => {
+          const nodes=[...document.querySelectorAll('input[type=file]')],first=nodes[0].files,second=nodes[1].files;
+          nodes[0].files=second;nodes[1].files=first;
         }""")
         rejected(plan)
         plan = load()

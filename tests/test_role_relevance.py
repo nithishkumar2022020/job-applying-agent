@@ -38,11 +38,46 @@ class RoleRelevanceTests(unittest.TestCase):
     def test_software_and_ece_graduates_remain_without_stack_evidence(self):
         for title, description in [('Graduate Software Engineer', '0-1 years experience.'),
                                    ('Data Engineer', 'AWS and SQL. 0-1 years experience.'),
-                                   ('Associate Engineer', 'Software engineering: design and develop embedded software. 0-1 years experience.'),
-                                   ('Associate Engineer - WLAN Firmware', '0-1 years experience.')]:
+                                   ('Associate Engineer', 'Software engineering: design and develop embedded software. 0-1 years experience.')]:
             result = self.evaluate(title, description)
             self.assertNotEqual(result['status'], 'excluded')
             self.assertEqual(result['match_track'], 'graduate_technical')
+
+    def test_specialist_titles_do_not_use_large_employer_fresher_exception(self):
+        for title in ['Dot Net Developer (With Angular)', 'Fullstack Developer (.Net+Angular)',
+                      'Fullstack Engineer (.NET)', 'Angular Developer', 'Java Developer',
+                      'Frontend Developer', 'WAN Engineer', 'Associate Engineer - WLAN Firmware']:
+            with self.subTest(title=title):
+                result = self.evaluate(title, 'Python scripting. 0-1 years experience.')
+                self.assertEqual(result['status'], 'excluded')
+                self.assertEqual(result['match_track'], 'unmatched')
+                self.assertTrue(any('Specialist stack mismatch' in reason for reason in result['reasons']))
+
+    def test_required_specialist_stack_excluded_but_optional_mentions_are_not(self):
+        for description in ['Required Skills: .NET Core and Angular.',
+                            'Must have hands-on Angular experience. Python scripting.',
+                            'Requirements: Java is mandatory. Python is used for tooling.']:
+            with self.subTest(description=description):
+                self.assertEqual(self.evaluate('Graduate Software Engineer', description)['status'], 'excluded')
+        for description in ['Responsibilities: Build Python APIs. Preferred Skills: Angular.',
+                            'About us: We use .NET, Angular and WAN. Responsibilities: Build Python APIs.',
+                            'Python APIs. Angular is optional.', 'Required Skills: Python or Java.',
+                            'Must be fluent with any one of Python, R, Java. Knowledge of Python libraries.',
+                            'Required Skills: a programming language such as Python, Java.',
+                            'Python. Angular is not required.', 'Python. Integrate with Angular front-end teams.']:
+            with self.subTest(description=description):
+                self.assertNotEqual(self.evaluate('Python Backend Engineer', description)['status'], 'excluded')
+
+    def test_saved_specialisation_is_respected_without_changing_profile(self):
+        profile = {**PROFILE, 'skills_and_experience': {**PROFILE['skills_and_experience'], 'skills': ['Angular', '.NET']}}
+        record = dict(asdict(job(title='Junior .NET Angular Developer', description='0-1 years experience.')), category='mnc')
+        self.assertNotEqual(assess(record, profile)['status'], 'excluded')
+
+    def test_software_generalists_and_ai_network_products_are_not_blanket_excluded(self):
+        for title, description in [('Graduate Software Engineer', '0-1 years experience.'),
+                                   ('Python Backend Engineer', 'Python APIs with JavaScript clients.'),
+                                   ('GenAI Engineer', 'Build Python RAG agents for network engineering teams.')]:
+            self.assertNotEqual(self.evaluate(title, description)['status'], 'excluded')
 
     def test_generic_engineer_is_not_automatically_software(self):
         self.assertEqual(self.evaluate('Associate Engineer', 'Maintain production machinery. 0-1 years experience.')['status'], 'excluded')

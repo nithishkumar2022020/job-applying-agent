@@ -16,7 +16,13 @@
     if(api.windows?.get&&!(await api.windows.get(tab.windowId)).focused)return {valid:false};
     return {valid:true,tabId:record.tabId,progress:record.progress};
   }
-  async function reconcile(api){
+  const reconciliations=new WeakMap();
+  function reconcile(api){
+    const task=(reconciliations.get(api)||Promise.resolve()).catch(()=>{}).then(()=>reconcileNow(api));
+    reconciliations.set(api,task);
+    return task.finally(()=>{if(reconciliations.get(api)===task)reconciliations.delete(api);});
+  }
+  async function reconcileNow(api){
     if(!api.permissions.getAll||!api.scripting?.getRegisteredContentScripts)return;
     await api.storage.local.setAccessLevel?.({accessLevel:'TRUSTED_CONTEXTS'});
     await api.storage.session.setAccessLevel?.({accessLevel:'TRUSTED_CONTEXTS'});

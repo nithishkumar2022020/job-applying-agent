@@ -1,6 +1,7 @@
 """Private answer drafting; no browser execution, paid model calls or submission."""
 import asyncio
 import json
+from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, ValidationError
 from engine.profile_sync import client_origin
@@ -23,6 +24,9 @@ class DraftRequest(BaseModel):
     fields: list[AnswerField]=Field(min_length=1,max_length=30)
     job_id: StrictStr|None=Field(default=None,max_length=100)
     binding_confirmed: StrictBool=False
+    reuse_approved: StrictBool=False
+    include_compensation: StrictBool=False
+    include_work_authorization: StrictBool=False
 
 
 class ApproveRequest(BaseModel):
@@ -39,7 +43,32 @@ class ForgetRequest(BaseModel):
     form_url:StrictStr=Field(min_length=1,max_length=2048)
 
 
-def form_answers_router(factory,pairing):
+class AssistantRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    draft_id:StrictStr=Field(min_length=1,max_length=100)
+    revision:StrictInt=Field(ge=1)
+    approved:StrictBool
+
+
+class AssistantTaskRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    task_id:StrictStr=Field(min_length=1,max_length=100)
+    revision:StrictInt=Field(ge=1)
+
+
+class AssistantPlan(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    field_id:StrictStr=Field(min_length=1,max_length=100)
+    action:Literal['facts','ask_user']
+    fact_ids:list[StrictStr]=Field(default_factory=list,max_length=100)
+    job_evidence_ids:list[StrictStr]=Field(default_factory=list,max_length=100)
+
+
+class AssistantResponse(AssistantTaskRequest):
+    plans:list[AssistantPlan]=Field(min_length=1,max_length=30)
+
+
+def form_answers_router(factory,pairing,bridge_factory=None):
     router=APIRouter(prefix='/api/agent/answers')
     def access(request):
         origin=request.headers.get('origin');declared=request.headers.get('x-roleatlas-extension')
@@ -57,10 +86,36 @@ def form_answers_router(factory,pairing):
     async def run(function,*args):
         try:return await asyncio.to_thread(function,*args)
         except ValueError as error:raise HTTPException(409,str(error)) from None
+    def bridge():
+        if bridge_factory is not None:return bridge_factory()
+        from engine.answer_bridge import AnswerBridge
+        answers=factory()
+        return AnswerBridge(answers.store,answers)
+    @router.post('/assistant/request')
+    async def assistant_request(request:Request):
+        value=await payload(request,AssistantRequest)
+        return await run(bridge().request,value.draft_id,value.revision,value.approved)
+    @router.get('/assistant/task/{identifier}')
+    async def assistant_task(identifier:str,request:Request):
+        access(request);return await run(bridge().status,identifier)
+    @router.get('/assistant/pending')
+    async def assistant_pending(request:Request):
+        access(request);return await run(bridge().pending)
+    @router.get('/assistant/packet/{identifier}')
+    async def assistant_packet(identifier:str,request:Request):
+        access(request);return await run(bridge().packet,identifier)
+    @router.post('/assistant/respond')
+    async def assistant_respond(request:Request):
+        value=await payload(request,AssistantResponse)
+        return await run(bridge().respond,value.task_id,value.revision,[plan.model_dump() for plan in value.plans])
+    @router.post('/assistant/cancel')
+    async def assistant_cancel(request:Request):
+        value=await payload(request,AssistantTaskRequest)
+        return await run(bridge().cancel,value.task_id,value.revision)
     @router.post('/draft')
     async def draft(request:Request):
         value=await payload(request,DraftRequest)
-        return await run(factory().create,value.form_url,[field.model_dump() for field in value.fields],value.job_id,value.binding_confirmed)
+        return await run(factory().create,value.form_url,[field.model_dump() for field in value.fields],value.job_id,value.binding_confirmed,value.reuse_approved,value.include_compensation,value.include_work_authorization)
     @router.post('/approve')
     async def approve(request:Request):
         value=await payload(request,ApproveRequest)

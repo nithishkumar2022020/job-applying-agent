@@ -13,7 +13,7 @@
     return response.json();
   }
   async function current(){const active=await activeTab();if(!tab||active.id!==tab.id||active.url!==tab.url)throw Error('Application changed. Find approved PDFs again.');return active;}
-  function invalidateChoice(){generation++;element('document-sync-bind').checked=false;clearAttachmentApproval();clearFinalApproval();}
+  function invalidateChoice(){generation++;element('document-sync-bind').checked=false;clearAttachmentApproval();clearFinalApproval();document.dispatchEvent(new Event('roleatlas-documents-changed'));}
   for(const id of ['attachment-pdf','attachment-receipt','attachment-field'])element(id).addEventListener('change',()=>generation++);
   element('document-sync-draft').onchange=invalidateChoice;element('document-sync-variant').onchange=invalidateChoice;
   element('document-sync-find').onclick=async()=>{
@@ -58,4 +58,19 @@
     }catch(error){clearAttachmentApproval();status(error.message+' No automatic upload retry.');}
     finally{busy=false;element('document-sync-load').disabled=!documents.length;}
   };
+  globalThis.RoleAtlasDocumentSync={forWizard:async()=>{
+    if(busy||filling||finalBusy)throw Error('Stop the current action before preparing approved PDFs.');
+    if(!element('document-sync-draft').value)await element('document-sync-find').onclick();
+    if(!element('document-sync-draft').value){target.open=true;throw Error('Choose the exact approved company/job document set in the PDF panel, then preview uploads again.');}
+    busy=true;
+    try{
+      await current();await RoleAtlasProfileSync.check();
+      const result=await call('catalogue',{form_url:tab.url});
+      const selected=result.documents.find(document=>document.draft_id===element('document-sync-draft').value);
+      if(!selected)throw Error('Selected document approval is stale. Review current PDFs on the website.');
+      if(selected.needs_binding&&!element('document-sync-bind').checked){target.open=true;throw Error('Confirm this form is the exact same company and role in the PDF panel before binding.');}
+      const receipt=selected.needs_binding?(await call('bind',{draft_id:selected.draft_id,form_url:tab.url,approved:true})).receipt:selected.receipt;
+      await current();return {approval_id:receipt.approval_id};
+    }finally{busy=false;}
+  }};
 })();

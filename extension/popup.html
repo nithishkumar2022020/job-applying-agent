@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Review & Fill</title><link rel="stylesheet" href="popup.css"></head><body>
+<!doctype html><html lang="en" data-roleatlas-view="popup"><head><meta charset="utf-8"><title>Review & Fill</title><link rel="stylesheet" href="popup.css"></head><body>
 <header class="extension-brand"><img src="icons/icon-48.png" width="40" height="40" alt=""><div><span class="brand-name">RoleAtlas</span><h1>Application assistant</h1></div></header>
 <p class="intro">Known details first. Missing answers next. Submission stays your decision.</p>
 <p id="detected-role" class="site-context">Detecting this page…</p>
@@ -17,7 +17,7 @@
 <details id="review-fields"><summary>Review remaining matches &amp; manual controls</summary><div id="fields"></div><div id="manual"></div></details>
 <details id="ai-panel"><summary>Optional AI mapping assistant</summary>
 <p>Ask your configured AI provider (Gemini by default) for key-only mapping suggestions. Credentials stay in the local backend. No automatic filling or submission.</p>
-<p>The automatic profile connection also authorises local PDF approval checks and optional activity reports. AI additionally needs an explicitly enabled provider; no model credentials belong in this extension.</p>
+<p>The automatic profile connection also authorises local PDF approval checks and optional activity reports. Cloud field classification needs an explicitly enabled provider; the active-Codex development bridge is a separate, opt-in local task. No model credentials belong in this extension.</p>
 <button id="ai-connect">Connect local AI</button><p id="ai-status" role="status">Not connected. Deterministic matching works without AI.</p>
 <label><input id="ai-consent" type="checkbox">I approve sending up to 30 unresolved field labels and metadata (context, name, autocomplete, type, placeholder) and available profile key names to the configured AI provider (Gemini by default), through the local backend. No profile values, filled answers, page body or URL are sent.</label>
 <button id="ai-suggest" disabled>Suggest mappings for review</button>
@@ -50,4 +50,4 @@
 <button id="submission-cancel">Cancel submission approval</button>
 <p>Approval expires in 60 seconds and changes to the page invalidate it. An attempted click is not proof of submission. Check the employer's confirmation yourself; no retries or automatic follow-ups.</p>
 </details>
-<script src="rules.js"></script><script src="profile-sync.js"></script><script src="popup-layout.js"></script><script src="popup.js"></script><script src="automatic-sites.js"></script><script src="field-learning.js"></script><script src="answer-drafts.js"></script><script src="wizard-assistant.js"></script><script src="document-sync.js"></script></body></html>
+<script src="rules.js"></script><script src="profile-sync.js"></script><script src="popup-layout.js"></script><script src="popup.js"></script><script src="automatic-sites.js"></script><script src="field-learning.js"></script><script src="assistant-bridge.js"></script><script src="answer-drafts.js"></script><script src="wizard-assistant.js"></script><script src="document-sync.js"></script></body></html>

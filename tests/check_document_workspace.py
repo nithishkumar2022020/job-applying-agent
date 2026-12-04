@@ -112,6 +112,23 @@ def main():
                                 page.set_viewport_size({'width':width,'height':1000})
                                 page.locator('#documentDraft > details').last.locator('summary').first.click() if not page.locator('#documentDraft > details').last.evaluate('(element)=>element.open') else None
                                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),(theme,width)
+                        source_pair=page.locator('#documentHistory').input_value()
+                        def supplied_resume_view(route):
+                            response=route.fetch()
+                            value=response.json()
+                            value['resume_source']={'pages':2,'tailored':False,'facts_reconciled':False}
+                            value['resume_rendering']='fresh_latex_compilation'
+                            value['local_archive']={'path':'/private/fixture/job application documents/Synthetic Company/'+('version-'*20)+'/draft','status':'draft'}
+                            route.fulfill(json=value)
+                        page.route(url+'/api/documents/drafts/'+source_pair,supplied_resume_view)
+                        page.locator('#documentHistory').select_option(source_pair)
+                        page.get_by_text('Confirmed facts for cover letter and role analysis',exact=True).wait_for(state='attached')
+                        assert 'not tailored to this job' in page.locator('#documentDraft').inner_text()
+                        assert 'freshly compiled from your pinned LaTeX source' in page.locator('#documentDraft').inner_text()
+                        assert 'Saved locally:' in page.locator('#documentDraft').inner_text()
+                        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+                        assert 'not a claim-by-claim audit' in page.locator('#documentDraft').inner_text()
+                        assert 'Resume omissions are shown in full' not in page.locator('#documentDraft').inner_text()
                         page.get_by_role('button',name='Revoke document approval').click()
                         page.wait_for_function('!document.querySelector("[data-doc-download]")')
                         assert 'revoked' in page.locator('#documentDraft').inner_text()

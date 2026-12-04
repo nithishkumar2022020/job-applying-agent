@@ -10,6 +10,35 @@ const modeLabels = {onsite:"On-site",hybrid:"Hybrid",unknown:"Unconfirmed · rev
 const coverageLabels = {live_feed:"Checked employer feed",partial:"Partial coverage",source_error:"Source needs attention",ready:"Ready to scan",manual:"Manual coverage needed",research:"Research queue"};
 const northStates = ["Delhi","Haryana","Uttar Pradesh","Chandigarh","Punjab","Rajasthan","Uttarakhand","Himachal Pradesh","Jammu and Kashmir","Ladakh"];
 const archivedJobs=new Map(),unavailableSaved=new Set();
+const appliedJobs=RoleAtlasAppliedJobs.create({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
+let showAppliedJobs=false,refreshingApplications=false;
+async function refreshAppliedJobs() {
+  if(!state.live||refreshingApplications)return;
+  refreshingApplications=true;
+  try {
+    const results=await Promise.allSettled([api('/api/workspace/applications'),api('/api/applications?limit=200')]);
+    for(const result of results)if(result.status==='fulfilled'&&Array.isArray(result.value))appliedJobs.ingest(result.value);
+    if(state.filters)renderJobs();
+  } finally {refreshingApplications=false;}
+}
+async function markJobApplied(id,button) {
+  const job=availableJobs().find(value=>value.id===id);
+  if(!job||appliedJobs.has(job))return;
+  if(!confirm('Have you actually submitted this application to '+job.company+'? Opening or filling a form is not submission. This records your confirmation only.'))return;
+  button.disabled=true;
+  try {
+    if(state.live) {
+      const options=body=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const workspace=await api('/api/workspace/applications',options({job_id:id}));
+      await api('/api/workspace/applications/'+encodeURIComponent(workspace.id)+'/events',options({revision:workspace.revision,event:'user_confirmed_submitted',confirmed:true,note:'I confirm that I submitted this application on the employer site; recorded using Mark applied.'}));
+      appliedJobs.ingest([{job,status:'user_attested_submitted'}]);
+    } else appliedJobs.mark(job);
+    renderJobs();renderSaved();
+    if($('jobDialog').open&&dialogJobId===id)showJob(id);
+    toast(state.live?'Applied status saved to application history. Hidden from search by default.':'Applied status saved in this browser only. Hidden from search by default.');
+  } catch(error) {toast('Could not save applied status: '+error.message);}
+  finally {if(button.isConnected)button.disabled=false;}
+}
 let loadingSaved=false;
 function availableJobs(){return [...new Map([...archivedJobs.values(),...state.payload.jobs].map(job=>[job.id,job])).values()];}
 function resolveSavedAliases(){for(const job of availableJobs())for(const alias of job.aliases||[])if(alias!==job.id&&state.saved.has(alias)){state.saved.delete(alias);state.saved.add(job.id);}persistSaved();}
@@ -92,6 +121,7 @@ function filteredJobs() {
   if(!state.filters)return [];
   const filters=state.filters;
   const result=state.payload.jobs.filter(job=>{
+    if(!showAppliedJobs&&appliedJobs.has(job))return false;
     const states=job.states?.length?job.states:["India · state unconfirmed"];
     const status=filters.status==="all"||(filters.status==="candidates"?job.status!=="excluded":job.status===filters.status);
     const matchCompany=!state.companyScope||job.company.toLowerCase()===state.companyScope.toLowerCase();
@@ -111,6 +141,7 @@ function filteredJobs() {
 }
 function jobCard(job) {
   const saved=state.saved.has(job.id);
+  const applied=appliedJobs.has(job);
   const salary=typeof job.annual_salary_inr==='number'?'Published lower bound: ₹'+job.annual_salary_inr.toLocaleString('en-IN')+' / year':job.salary_text&&!job.salary_text.startsWith("{")?job.salary_text:"Pay unverified / not disclosed";
   const review=job.status==="shortlisted"?"Evidence checks passed":job.status==="excluded"?"Outside current preferences":"Needs a closer look";
   const notes=[...(job.reasons||[]),...(job.warnings||[])];
@@ -118,10 +149,10 @@ function jobCard(job) {
   const experience=job.minimum_years===null||job.minimum_years===undefined?"Experience unconfirmed":job.minimum_years===0?"Entry-level requirement":job.minimum_years+"+ years stated";
   return '<article class="job '+(state.previewId===job.id?'is-selected':'')+'" data-job="'+esc(job.id)+'"><div class="job-head">'+companyMark(job.company)+'<div class="company-meta"><div class="company-name">'+esc(job.company)+'</div><div class="company-type">'+esc(labels[job.category]||job.category)+'</div></div><button class="save-job '+(saved?"saved":"")+'" data-save="'+esc(job.id)+'" aria-label="'+(saved?"Unsave":"Save")+' '+esc(job.title)+'" aria-pressed="'+saved+'">'+icon("bookmark")+'</button></div>'+
     '<button class="job-title" data-details="'+esc(job.id)+'">'+esc(job.title)+'</button><div class="job-meta"><span>'+icon("location")+esc(job.location)+'</span><span>'+icon("building")+esc(modeLabels[job.work_mode]||"Work mode unconfirmed")+'</span><span>'+icon("clock")+esc(experience)+'</span></div>'+
-    '<div class="job-meta"><span>'+esc(salary)+'</span></div>'+(discoveredSinceVisit(job)?'<span class="badge">Discovered since your last visit</span>':'')+'<p class="match-track">'+esc(job.inclusion_reason||'Review employer requirements')+'</p><div class="skill-pills">'+(job.matched_skills||[]).slice(0,5).map(skill=>"<span>"+esc(skill)+"</span>").join("")+(!(job.matched_skills||[]).length?"<span>Graduate technical route</span>":"")+'</div>'+
+    '<div class="job-meta"><span>'+esc(salary)+'</span></div>'+(applied?'<span class="badge mint">Applied · recorded</span>':'')+(discoveredSinceVisit(job)?'<span class="badge">Discovered since your last visit</span>':'')+'<p class="match-track">'+esc(job.inclusion_reason||'Review employer requirements')+'</p><div class="skill-pills">'+(job.matched_skills||[]).slice(0,5).map(skill=>"<span>"+esc(skill)+"</span>").join("")+(!(job.matched_skills||[]).length?"<span>Graduate technical route</span>":"")+'</div>'+
     (job.active===false?'<p class="record-warning">Closed / archived: '+esc(job.closure_reason||'No longer in the active feed')+'</p>':job.freshness?.status&&job.freshness.status!=='verified'?'<p class="record-warning">'+(job.details_status==='deferred'?'Listing metadata only · description still needed':'Cached or unverified details · needs a recheck')+'</p>':'')+
     '<div class="job-evidence">'+icon("help")+'<p><b>'+review+'.</b> '+esc(important)+(notes.length>1?' <span>+'+(notes.length-1)+' checks in details.</span>':'')+'</p><span class="badge '+(job.status==="shortlisted"?"mint":job.status==="excluded"?"red":"amber")+'">'+(job.status==="shortlisted"?"Verified":"Review")+'</span></div>'+
-    '<div class="job-footer"><span>'+esc(checkedDate(job.freshness?.last_verified_at||job.last_checked))+' · Employer source</span><button class="text-button" data-preview="'+esc(job.id)+'">Quick view</button>'+(safeUrl(job.apply_url)?'<a class="apply" href="'+esc(safeUrl(job.apply_url))+'" target="_blank" rel="noopener noreferrer">'+(job.active===false?'View original listing':'Apply on company site')+'</a>':'')+'</div></article>';
+    '<div class="job-footer"><span>'+esc(checkedDate(job.freshness?.last_verified_at||job.last_checked))+' · Employer source</span>'+(!applied?'<button class="text-button" data-mark-applied="'+esc(job.id)+'">Mark applied</button>':'')+'<button class="text-button" data-preview="'+esc(job.id)+'">Quick view</button>'+(safeUrl(job.apply_url)?'<a class="apply" href="'+esc(safeUrl(job.apply_url))+'" target="_blank" rel="noopener noreferrer">'+(applied||job.active===false?'View original listing':'Apply on company site')+'</a>':'')+'</div></article>';
 }
 function empty(title,text,action="") {return '<div class="empty-state">'+icon("search")+'<h3>'+esc(title)+'</h3><p>'+esc(text)+'</p>'+action+'</div>';}
 function renderJobs() {
@@ -189,11 +220,23 @@ async function showJob(id,trigger=document.activeElement) {
     '<div class="dialog-section"><h3>Verification history</h3><p>Published: '+esc(factDate(job.posted_at))+' · First discovered: '+esc(factDate(job.first_seen_at))+'</p><p>Listing last seen: '+esc(factDate(job.last_seen_at))+' · Details last checked: '+esc(factDate(job.freshness?.last_verified_at))+'</p><p class="field-hint">Unknown dates are not treated as new. Experience/office checks do not verify salary or every eligibility condition.</p></div>'+
     '<div class="dialog-section"><details class="evidence-details"><summary>Source-backed evidence ('+(job.evidence||[]).length+')</summary>'+(job.evidence||[]).map(item=>'<div class="evidence-item"><b>'+esc(item.field.replace(/_/g,' '))+(item.value!==null?' · '+esc(item.value):'')+'</b><blockquote>'+esc(item.excerpt)+'</blockquote><a href="'+esc(safeUrl(item.source_url))+'" target="_blank" rel="noopener noreferrer">Employer source</a><span> · '+esc(item.origin)+'</span></div>').join('')+'</details></div>'+
     (state.live&&job.active&&job.status!=='excluded'?'<div class="dialog-section"><div class="toolbar"><button class="secondary" data-prepare-documents="'+esc(job.id)+'">Prepare resume + cover-letter PDFs</button><button data-open-application="'+esc(job.id)+'">Open application workspace</button></div><p class="field-hint">Review facts and both PDFs before separately approving attachment and submission. Track attempts separately from confirmed outcomes.</p></div>':'')+
+    (job.active&&job.status!=='excluded'?'<div class="dialog-section"><h3>Company outreach</h3><div data-outreach-slot><span class="field-hint">Preparing public job metadata…</span></div><p class="field-hint">Opens the separate local Correspond workspace. Review the selected job and official recruiting source before drafting. No profile, answers or documents are transferred; no email is sent.</p></div>':'')+
     '<div class="dialog-section"><h3>Full employer description</h3><div class="description">'+descriptionMarkup(job)+'</div></div>'+
     ((job.origins||[]).length>1?'<div class="dialog-section"><h3>Combined source records</h3>'+job.origins.map(origin=>'<p>'+esc(origin.source)+' · '+esc(origin.active?'Active record':'Archived record')+'</p>').join('')+'</div>':'')+
     '<div class="dialog-section"><h3>Source & next step</h3><p class="field-hint">'+esc(job.source)+' · '+esc(formatDate(job.last_checked))+'</p><p class="field-hint">'+(extensionHost?"This host is eligible for supervised extension preview. Open the actual application form, review proposed fields and approve before filling.":"This host is manual-only in the current extension. Use the official application page.")+' Opening or draft-filling a page never marks it submitted.</p></div><div class="dialog-actions">'+(link?'<a class="apply" href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">Open employer listing</a>':'<span>Application link unavailable</span>')+'<button class="secondary" data-save="'+esc(id)+'" aria-pressed="'+saved+'">'+icon("bookmark")+(saved?"Saved":"Save job")+'</button></div>';
+  const appliedAction=document.createElement(appliedJobs.has(job)?'p':'button');
+  if(appliedJobs.has(job)) {appliedAction.className='badge mint';appliedAction.textContent='Applied · recorded (not independent portal verification)';}
+  else {appliedAction.className='secondary';appliedAction.dataset.markApplied=job.id;appliedAction.textContent='Mark applied';}
+  $('dialogBody').querySelector('.dialog-actions').append(appliedAction);
   if(!$('jobDialog').open)$("jobDialog").showModal();
   document.body.classList.add('dialog-open');
+  const outreachSlot=$('dialogBody').querySelector('[data-outreach-slot]');
+  if(outreachSlot){
+    Promise.resolve().then(()=>{if(!globalThis.RoleAtlasOutreachHandoff)throw Error('Reload the updated page to prepare an outreach link.');return RoleAtlasOutreachHandoff.prepare(job);}).then(prepared=>{
+      if(!outreachSlot.isConnected||dialogJobId!==id)return;
+      const anchor=document.createElement('a');anchor.className='secondary';anchor.textContent='Draft company outreach';anchor.href=prepared.url;anchor.target='_blank';anchor.rel='noopener noreferrer';outreachSlot.replaceChildren(anchor);
+    }).catch(error=>{if(outreachSlot.isConnected)outreachSlot.textContent=error.message;});
+  }
 }
 function descriptionMarkup(job){let previous='';return (job.description_sections||[]).map(section=>{const heading=section.heading!==previous?'<h4>'+esc(section.heading)+'</h4>':'';previous=section.heading;return heading+'<p>'+esc(section.text)+'</p>';}).join('')||esc(job.description||'Description unavailable. Open the employer listing to verify requirements.');}
 function statsMarkup(values) {return values.map(([number,label])=>'<div><strong>'+esc(number??"—")+'</strong><span>'+esc(label)+'</span></div>').join("");}
@@ -305,6 +348,11 @@ async function poll() {
   finally{state.refreshing=false;}
 }
 async function initialize() {
+  const appliedToggle=document.createElement('label');
+  appliedToggle.className='check-line';
+  appliedToggle.innerHTML='<input type="checkbox" id="showAppliedJobs">Show applied jobs';
+  $('appliedChips').before(appliedToggle);
+  $('showAppliedJobs').onchange=()=>{showAppliedJobs=$('showAppliedJobs').checked;renderJobs();};
   persistSaved();showTab(location.hash.slice(1)||"jobs",false);
   const profileReady=loadPrivateProfile();
   if(backend) {
@@ -340,7 +388,12 @@ async function initialize() {
     $("profileSummary").textContent="A public snapshot never contains your contact details.";
   }
   if(!state.live)renderSearchPreferences(state.payload.search_preferences);
+  await refreshAppliedJobs();
   setupCompanies();renderSummary();setupFilters();renderSaved();
+  setInterval(refreshAppliedJobs,30000);
+  window.addEventListener('focus',refreshAppliedJobs);
+  window.addEventListener('roleatlas-application-updated',refreshAppliedJobs);
+  window.addEventListener('storage',event=>{if(event.key==='roleatlas_applied_jobs_v1'){appliedJobs.sync();renderJobs();renderSaved();}});
   if(state.live){await poll();connectLogs();setInterval(poll,8000);setInterval(()=>{if(!state.running)refreshJobs();},60000);}
   if(state.live&&window.RoleAtlasLogs)window.RoleAtlasLogs.refresh(true);
   if(location.hash.startsWith('#job/'))await showJob(decodeURIComponent(location.hash.slice(5)));
@@ -354,6 +407,7 @@ function connectLogs() {
   socket.onclose=()=>setTimeout(connectLogs,15000);
 }
 document.addEventListener("click",event=>{
+  const markApplied=event.target.closest('[data-mark-applied]');if(markApplied){markJobApplied(markApplied.dataset.markApplied,markApplied);return;}
   const unsave=event.target.closest('[data-unsave]');if(unsave){state.saved.delete(unsave.dataset.unsave);persistSaved();renderSaved();return;}
   const nav=event.target.closest("[data-tab],[data-open-tab]");
   if(nav){showTab(nav.dataset.tab||nav.dataset.openTab);return;}

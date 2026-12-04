@@ -1,4 +1,5 @@
 (() => {
+  document.documentElement.dataset.roleatlasView=window.top===window?'popup':'panel';
   const nodes=new Map([...document.querySelectorAll('[id]')].map(node=>[node.id,node]));
   const get=id=>nodes.get(id)||document.getElementById(id);
   const originals=[...document.body.children].filter(node=>node.tagName!=='SCRIPT');

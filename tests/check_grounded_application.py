@@ -44,6 +44,10 @@ def main():
         assert page.locator('[name=salary]').input_value()==''
         assert not page.locator('[name=consent]').is_checked()
         scan=page.evaluate('RoleAtlasAnswerRuntime.scan()')
+        page.locator('form').evaluate('''node=>node.insertAdjacentHTML('beforeend','<label>Explain sales process<input id=custom-answer role=combobox></label><label>Describe a workflow<input id=listed-answer list=workflows></label><datalist id=workflows><option>Fixture</option></datalist>')''')
+        guarded=page.evaluate('RoleAtlasAnswerRuntime.scan()')
+        assert not any(item['label'] in ('Explain sales process','Describe a workflow') for item in guarded['fields'])
+        scan=guarded
         draft=service.create(URL,scan['fields'])
         intro=next(item for item in draft['answers'] if 'yourself' in item['field']['label'])
         assert '6 months' in intro['answer'] and '3 years' not in intro['answer']
@@ -71,6 +75,13 @@ def main():
         page.locator('[name=introduction]').fill('Existing employer answer')
         page.evaluate('request=>RoleAtlasAnswerRuntime.fill(request)',dict(token=scan['token'],draft=draft,approved=True))
         assert page.locator('[name=introduction]').input_value()=='Existing employer answer'
+        page.set_content(FORM)
+        scan=page.evaluate('RoleAtlasAnswerRuntime.scan()');draft=service.create(URL,scan['fields'])
+        intro=next(item for item in draft['answers'] if 'yourself' in item['field']['label'])
+        draft=service.approve(draft['id'],draft['revision'],intro['field']['id'],truth_confirmed=True)
+        page.locator('[name=introduction]').evaluate('node=>node.setAttribute("role","combobox")')
+        result=page.evaluate('request=>RoleAtlasAnswerRuntime.fill(request)',dict(token=scan['token'],draft=draft,approved=True))
+        assert page.locator('[name=introduction]').input_value()=='' and result['skipped']
         browser.close()
     print('PASS: unsuitable senior mock role, truthful tenure, missing-project question, separately scoped repeated company answers, explicit approval, no overwrite, consent/manual-submit handoff, zero live employer traffic')
 

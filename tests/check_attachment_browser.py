@@ -57,7 +57,7 @@ def main():
             page.goto(URL)
             if setup:
                 page.evaluate(setup)
-            for filename in ['rules.js', 'submission.js', 'attachment.js']:
+            for filename in ['rules.js', 'controls.js', 'submission.js', 'attachment.js']:
                 page.add_script_tag(content=(BASE / 'extension' / filename).read_text())
             return page.evaluate('RoleAtlasAttachment.scan()')
 
@@ -74,7 +74,7 @@ def main():
 
         def untouched():
             assert page.evaluate('[window.clicks,window.submissions]') == [0, 0]
-            assert page.locator('#resume').evaluate('field=>field.files.length') == 0
+            assert page.locator('#resume').evaluate_all('fields=>fields.length>0&&fields.every(field=>field.files.length===0)')
 
         for content, filename, receipt in [
             (PDF + b'changed', 'resume.pdf', RECEIPT),
@@ -141,7 +141,8 @@ def main():
         for html in [FORM.replace('</form>', '<p>CAPTCHA</p></form>'),
                      FORM.replace('</form>', '<input type="password"></form>'),
                      FORM.replace('</form>', '<p>Sign in to apply</p></form>'),
-                     FORM.replace('</form>', '<iframe></iframe></form>')]:
+                     FORM.replace('</form>', '<iframe></iframe></form>'),
+                     FORM.replace('</form>', '</form><iframe src="about:blank#recaptcha"></iframe>')]:
             assert load(html)['status'] == 'handoff'
             untouched()
             checks += 1
@@ -149,7 +150,23 @@ def main():
             scan = load(FORM.replace('id="resume" type="file" accept=".pdf"', f'id="resume" type="file" {attribute}'))
             assert [field['label'] for field in scan['fields']] == ['Cover letter PDF']
             checks += 1
-        for setup in ["document.getElementById('resume').style.display='none'", "document.body.appendChild(document.createElement('iframe'))", "document.body.appendChild(document.createElement('div')).attachShadow({mode:'open'})"]:
+        for caption in ['Delete file','Remove resume','Delete cover-letter']:
+            occupied=FORM.replace('<label>Resume PDF','<section><label>Resume PDF',1).replace('</label>',f'</label><p>saved-resume.pdf</p><button type="button">{caption}</button><button type="button">Replace</button></section>',1)
+            scan=load(occupied)
+            assert [field['label'] for field in scan['fields']]==['Cover letter PDF']
+            untouched();checks+=1
+        occupied=FORM.replace('<label>Resume PDF','<section><label>Resume PDF',1).replace('</label>','</label><p>saved-resume.pdf</p><button type="button" title="Delete file"><svg width="16" height="16"></svg></button></section>',1)
+        scan=load(occupied)
+        assert [field['label'] for field in scan['fields']]==['Cover letter PDF']
+        untouched();checks+=1
+        plan=preview(load())
+        page.evaluate("document.getElementById('resume').closest('label').insertAdjacentHTML('beforeend','<span>restored-resume.pdf</span><button type=button>Delete file</button>')")
+        assert attach(plan)['status']=='handoff'
+        untouched();checks+=1
+        scan=load(FORM.replace('</form>','<button type="button">Remove employment</button></form>'))
+        assert len(scan['fields'])==2
+        checks+=1
+        for setup in ["document.getElementById('resume').style.display='none'", "document.body.appendChild(document.createElement('iframe'))", "document.body.appendChild(document.createElement('div')).attachShadow({mode:'open'})", "const form=document.querySelector('form'),shell=document.createElement('app-shell');form.before(shell);shell.append(form)"]:
             scan=load(setup=setup);plan=preview(scan)
             assert plan['status']=='preview',plan
             assert attach(plan)['status']=='attached_unconfirmed'
@@ -158,10 +175,43 @@ def main():
             checks+=1
         scan=load(setup="document.getElementById('resume').style.display='none';document.getElementById('resume').closest('label').style.display='none'")
         assert [field['label'] for field in scan['fields']]==['Cover letter PDF'];checks+=1
+        panel_form=FORM.replace('<form action="/receive" method="post">','<button id="application-tab" role="tab" aria-controls="application-panel" aria-selected="true">Application</button><div id="application-panel" role="tabpanel" aria-labelledby="application-tab">').replace('</form>','</div>').replace('id="resume" type="file"','id="resume" style="display:none" type="file"')
+        plan=preview(load(panel_form))
+        assert plan['status']=='preview',plan
+        assert attach(plan)['status']=='attached_unconfirmed'
+        assert page.locator('#resume').evaluate('field=>field.files[0].name')=='resume.pdf'
+        assert page.evaluate('[window.clicks,window.submissions]')==[0,0]
+        checks+=1
+        for setup in [
+            "document.getElementById('application-tab').setAttribute('aria-selected','false')",
+            "document.getElementById('application-tab').setAttribute('aria-controls','other-panel')",
+            "document.getElementById('application-tab').textContent='References'",
+            "document.getElementById('application-tab').style.display='none'",
+            "document.getElementById('application-tab').remove()",
+            "document.body.append(document.getElementById('application-tab').cloneNode(true))",
+            "document.body.append(document.getElementById('application-panel').cloneNode(true))",
+        ]:
+            assert load(panel_form,setup=setup)['status']=='handoff'
+            untouched();checks+=1
+            plan=preview(load(panel_form))
+            page.evaluate(setup)
+            assert attach(plan)['status']=='handoff'
+            untouched();checks+=1
+        nested_panel=panel_form.replace('<label>Resume PDF','<form><label>Resume PDF',1).replace('</div>','</form></div>',1)
+        assert load(nested_panel,setup="document.getElementById('application-tab').setAttribute('aria-selected','false')")['status']=='handoff'
+        untouched();checks+=1
+        for setup in [
+            "const tab=document.getElementById('application-tab');tab.replaceWith(tab.cloneNode(true))",
+            "const panel=document.getElementById('application-panel');panel.replaceWith(panel.cloneNode(true))",
+        ]:
+            plan=preview(load(panel_form))
+            page.evaluate(setup)
+            assert attach(plan)['status']=='handoff'
+            untouched();checks+=1
         load()
         page.goto('about:blank')
         page.set_content(FORM)
-        for filename in ['rules.js', 'attachment.js']:
+        for filename in ['rules.js', 'controls.js', 'attachment.js']:
             page.add_script_tag(content=(BASE / 'extension' / filename).read_text())
         assert page.evaluate('RoleAtlasAttachment.scan().status') == 'handoff'
         checks += 1
@@ -170,7 +220,7 @@ def main():
             canonical = f'https://{host}/company/job-id'
             page.route(canonical + '/apply?utm_source=fixture', lambda route: route.fulfill(content_type='text/html', body=FORM))
             page.goto(canonical + '/apply?utm_source=fixture')
-            for filename in ['rules.js', 'submission.js', 'attachment.js']:
+            for filename in ['rules.js', 'controls.js', 'submission.js', 'attachment.js']:
                 page.add_script_tag(content=(BASE / 'extension' / filename).read_text())
             scan = page.evaluate('RoleAtlasAttachment.scan()')
             plan = preview(scan, receipt={**RECEIPT, 'job_url': canonical})

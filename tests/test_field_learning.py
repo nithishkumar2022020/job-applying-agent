@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +7,7 @@ from fastapi import FastAPI
 
 from api.field_learning import learning_router
 from engine.discovery import DiscoveryStore
-from engine.field_learning import FieldLearning
+from engine.field_learning import FieldLearning, fingerprint, scopes
 from engine.profile_sync import ProfileSync, synced_profile
 
 URL='https://jobs.ashbyhq.com/employer/role-one'
@@ -46,11 +47,56 @@ class FieldLearningTests(unittest.TestCase):
         self.assertEqual(updated['education']['institution'],'Fixture University');self.assertNotIn('institution',profile['education'])
         with self.assertRaises(ValueError):self.learning.missing_value(updated,question['question_id'],'institution','Other University',synced_profile(updated)['revision'])
         with self.assertRaises(ValueError):self.learning.missing_value(profile,question['question_id'],'institution','Other University','stale')
+
+    def test_able_to_legally_work_region_is_not_a_global_mapping_answer_or_profile_value(self):
+        label='Are you able to legally work in the region you are applying for?'
+        for info in ({**FIELD,'label':label},{**FIELD,'label':'Current employer','context':label}):
+            with self.subTest(info=info):
+                question=self.observe({**info,'suggested_key':'email','reason_code':'missing_profile_value'})
+                self.assertFalse(question['can_map']);self.assertFalse(question['can_answer']);self.assertFalse(question['can_update_profile'])
+                for mode,value in (('mapping','email'),('answer','Yes')):
+                    with self.assertRaises(ValueError):self.learning.approve(question['question_id'],question['revision'],mode,value)
+                profile=dict(personal={})
+                with self.assertRaises(ValueError):self.learning.missing_value(profile,question['question_id'],'email','fixture@example.invalid',synced_profile(profile)['revision'])
+
+    def test_legacy_generic_rules_for_region_authorization_are_not_returned(self):
+        info={**FIELD,'label':'Are you able to legally work in the region you are applying for?'}
+        question=self.observe(info)
+        signature=fingerprint(self.learning.question(question['question_id'])['metadata'])
+        for kind,scope,payload in [('mapping',scopes(URL)[1],dict(key='email')),('answer',scopes(URL)[2],dict(answer='Yes'))]:
+            with self.subTest(kind=kind):
+                with self.store.connect() as connection:
+                    connection.execute('INSERT OR REPLACE INTO learning_rules VALUES (?,?,?,?,?)',(fingerprint([kind,scope,signature]),question['question_id'],kind,json.dumps(payload),0))
+                repeated=self.observe(info)
+                self.assertIsNone(repeated['rule']);self.assertFalse(repeated['can_map']);self.assertFalse(repeated['can_answer'])
+                self.assertNotEqual(self.learning.question(repeated['question_id'])['status'],'approved')
     def test_page_values_and_private_urls_are_not_imported(self):
         with self.assertRaises(ValueError):self.observe({**FIELD,'value':'must not be imported'})
         with self.assertRaises(ValueError):self.observe(url=URL+'?token=private')
         self.observe({**FIELD,'label':'Email fixture@example.invalid'})
         self.assertNotIn('fixture@example.invalid',str(self.learning.listing()))
+    def test_numbered_history_never_learns_global_profile_mapping_or_answer(self):
+        for kind in ('employment','education'):
+            question=self.observe({**FIELD,'label':'Job title','history_scope':dict(kind=kind,index=1),'reason_code':'history_review','suggested_key':'current_job_title'})
+            self.assertTrue(question['needs_history'])
+            self.assertEqual(question['history_scope'],dict(kind=kind,index=1))
+            self.assertFalse(question['can_map']);self.assertFalse(question['can_answer']);self.assertFalse(question['can_update_profile'])
+            for mode,value in (('mapping','current_job_title'),('answer','Fixture answer')):
+                with self.assertRaises(ValueError):self.learning.approve(question['question_id'],question['revision'],mode,value)
+    def test_history_scope_is_strict_and_affects_question_identity(self):
+        for scope in (None,{},dict(kind='other',index=1),dict(kind='employment',index=True),dict(kind='education',index=0),dict(kind='employment',index=1,confirmed=True)):
+            with self.assertRaises(ValueError):self.observe({**FIELD,'history_scope':scope})
+        global_question=self.observe()
+        first=self.observe({**FIELD,'history_scope':dict(kind='employment',index=1)})
+        second=self.observe({**FIELD,'history_scope':dict(kind='employment',index=2)})
+        education=self.observe({**FIELD,'history_scope':dict(kind='education',index=1)})
+        self.assertEqual(len({item['question_id'] for item in (global_question,first,second,education)}),4)
+    def test_global_rule_does_not_leak_into_numbered_history(self):
+        question=self.observe();self.learning.approve(question['question_id'],1,'mapping','email')
+        history=self.observe({**FIELD,'history_scope':dict(kind='employment',index=1)})
+        self.assertIsNone(history['rule'])
+        profile=dict(personal={},career_details={},education={},skills_and_experience={})
+        with self.assertRaises(ValueError):self.learning.missing_value(profile,history['question_id'],'email','fixture@example.invalid',synced_profile(profile)['revision'])
     def test_api_needs_explicit_approval_and_valid_pairing(self):
         pairing=ProfileSync(self.store);code=pairing.challenge()['code'];origin='chrome-extension://'+'a'*32;token=pairing.pair(origin,code)['token']
         profile=dict(personal={});app=FastAPI()

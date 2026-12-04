@@ -5,6 +5,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from pypdf import PdfReader
 
@@ -40,6 +41,169 @@ class ApplicationDocumentTests(unittest.TestCase):
     def approved(self):
         draft = self.prepare()
         return self.service.approve(draft['id'], draft['revision'], True)
+
+    def pin_resume(self):
+        source = self.base / 'data/documents/master.tex'
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text('Candidate-supplied LaTeX master, never executed by the API.')
+        content = render_document(dict(name='Synthetic Candidate', contact=[], sections=[dict(heading='Projects', entries=[dict(heading='', subtitle='', bullets=['Source-only candidate-provided project; not an inventory confirmation.'])])]), 'resume')
+        pdf = source.with_suffix('.pdf')
+        pdf.write_bytes(content)
+        settings = dict(resume_mode='preserve_supplied_master', editable_source='data/documents/master.tex',
+                        baseline_pdf='data/documents/master.pdf', source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(), pdf_sha256=hashlib.sha256(content).hexdigest())
+        (Path(self.store.path).parent / 'resume-format.json').write_text(json.dumps(settings))
+        renderer = patch('engine.application_documents.render_cover_letter', return_value=(content, b'fixture cover-letter source'))
+        renderer.start()
+        self.addCleanup(renderer.stop)
+        return source, pdf, settings
+
+    def test_pinned_resume_bytes_are_preserved_and_claim_scope_is_honest(self):
+        source, pdf, settings = self.pin_resume()
+        with patch('engine.document_pdf.render_document', wraps=render_document) as renderer:
+            draft = self.prepare()
+        self.assertEqual(renderer.call_count, 0)
+        self.assertEqual(self.service.file(draft['id'], 'resume')[0], pdf.read_bytes())
+        self.assertEqual(draft['resume_source']['source_sha256'], settings['source_sha256'])
+        self.assertFalse(draft['resume_source']['tailored'])
+        self.assertFalse(draft['resume_source']['facts_reconciled'])
+        self.assertEqual(draft['status'], 'draft')
+        self.assertNotIn('Source-only', json.dumps(draft['evidence']))
+        self.assertIn('supplied resume separately', draft['warnings'][0])
+        self.assertIn('Cover-letter', draft['included_fact_scope'])
+        self.assertFalse(self.service.review(draft['id'])['stale'])
+
+    def test_latex_pair_is_archived_under_company_without_approval(self):
+        source, pdf, settings = self.pin_resume()
+        settings['archive_root'] = str(self.base.resolve() / 'job application documents')
+        (Path(self.store.path).parent / 'resume-format.json').write_text(json.dumps(settings))
+        draft = self.prepare()
+        destination = Path(draft['local_archive']['path'])
+        self.assertEqual(destination.parent.parent.name, draft['job']['company'])
+        self.assertEqual(draft['local_archive']['status'], 'draft')
+        self.assertEqual(draft['status'], 'draft')
+        manifest = json.loads((destination / 'manifest.json').read_text())
+        self.assertEqual((destination / manifest['variants']['resume']['document']['path']).read_bytes(), pdf.read_bytes())
+        self.assertEqual((destination / manifest['variants']['resume']['source_tex']['path']).read_bytes(), source.read_bytes())
+
+    def test_fresh_resume_compilation_keeps_source_and_requires_new_review(self):
+        source, pdf, settings = self.pin_resume()
+        settings['compile_resume'] = True
+        (Path(self.store.path).parent / 'resume-format.json').write_text(json.dumps(settings))
+        with patch('engine.application_documents.render_resume', return_value=(pdf.read_bytes(), source.read_bytes())) as renderer:
+            draft = self.prepare()
+        renderer.assert_called_once_with(source.read_bytes())
+        self.assertEqual(draft['resume_rendering'], 'fresh_latex_compilation')
+        self.assertEqual(draft['status'], 'draft')
+        self.assertFalse(draft['resume_source']['tailored'])
+
+    def test_playwright_document_binding_requires_exact_job_confirmation(self):
+        from engine.playwright_application import approved_documents_for_application
+        draft = self.approved()
+        target = 'https://application.example.invalid/fixture/123'
+        with self.assertRaises(ValueError):
+            approved_documents_for_application(self.service, draft['id'], target)
+        with self.assertRaises(ValueError):
+            approved_documents_for_application(self.service, draft['id'], target, job_id='different-job', binding_confirmed=True)
+        receipt = approved_documents_for_application(self.service, draft['id'], target, job_id=self.job['id'], binding_confirmed=True)
+        self.assertEqual(receipt['job_url'], target)
+        content, metadata = self.service.approved_download(receipt['approval_id'], target, 'resume')
+        self.assertTrue(content.startswith(b'%PDF-'))
+
+    def test_in_session_document_review_keeps_pdf_and_upload_approvals_separate(self):
+        from engine.playwright_application import review_local_documents
+        draft = self.prepare()
+        reference = dict(id=draft['id'], revision=draft['revision'])
+        skipped = review_local_documents(self.service, reference, draft['job']['url'], ask=lambda prompt:'', show=lambda text:None)
+        self.assertIsNone(skipped)
+        self.assertEqual(self.service.get(draft['id'])['status'], 'draft')
+        choices = iter(['APPROVE DOCUMENTS', ''])
+        reviewed = review_local_documents(self.service, reference, draft['job']['url'], ask=lambda prompt:next(choices), show=lambda text:None)
+        self.assertEqual(self.service.get(draft['id'])['status'], 'approved')
+        self.assertEqual(reviewed['variants'], ())
+        choices = iter(['APPROVE DOCUMENTS', 'UPLOAD resume'])
+        reviewed = review_local_documents(self.service, reference, draft['job']['url'], ask=lambda prompt:next(choices), show=lambda text:None)
+        self.assertEqual(reviewed['variants'], ('resume',))
+        self.assertEqual(reviewed['receipt']['job_url'], draft['job']['url'])
+
+    def test_in_session_document_review_rechecks_changes_during_human_review(self):
+        from engine.playwright_application import review_local_documents
+        draft = self.prepare()
+        def approve_after_profile_change(prompt):
+            self.profile['personal']['email'] = 'changed@example.invalid'
+            return 'APPROVE DOCUMENTS'
+        with self.assertRaises(ValueError):
+            review_local_documents(self.service, dict(id=draft['id'],revision=draft['revision']), draft['job']['url'], ask=approve_after_profile_change, show=lambda text:None)
+        self.assertEqual(self.service.get(draft['id'])['status'], 'draft')
+
+    def test_missing_pdf_cannot_reach_in_session_approval(self):
+        from engine.playwright_application import review_local_documents
+        draft = self.prepare()
+        path = self.service.root / (draft['artifacts']['resume']['sha256']+'.pdf')
+        path.unlink()
+        def never_approve(prompt):raise AssertionError('Missing artifact was presented for approval')
+        with self.assertRaises(OSError):
+            review_local_documents(self.service, dict(id=draft['id'],revision=draft['revision']), draft['job']['url'], ask=never_approve, show=lambda text:None)
+        self.assertEqual(self.service.get(draft['id'])['status'], 'draft')
+
+    def test_pinned_source_and_pdf_changes_refuse_automatic_delivery(self):
+        for target in ('source', 'pdf', 'configuration'):
+            with self.subTest(target=target):
+                source, pdf, settings = self.pin_resume()
+                draft = self.prepare() if self.service.inventory()['revision'] == 0 else self.service.create(self.job['id'], self.service.inventory()['revision'])
+                self.service.approve(draft['id'], draft['revision'], True)
+                path = source if target == 'source' else pdf if target == 'pdf' else Path(self.store.path).parent / 'resume-format.json'
+                path.write_bytes(path.read_bytes() + b' ')
+                self.assertTrue(self.service.review(draft['id'])['stale'])
+                with self.assertRaises(ValueError):
+                    self.service.receipt(draft['id'])
+
+    def test_pinned_resume_configuration_rejects_missing_invalid_and_escaping_paths(self):
+        inventory = self.confirmed()
+        for mutate in ('missing', 'mode', 'source_hash', 'pdf_hash', 'outside', 'invalid_pdf'):
+            with self.subTest(mutate=mutate):
+                source, pdf, settings = self.pin_resume()
+                if mutate == 'missing': source.unlink()
+                elif mutate == 'mode': settings['resume_mode'] = 'unknown'
+                elif mutate == 'source_hash': settings['source_sha256'] = '0' * 64
+                elif mutate == 'pdf_hash': settings['pdf_sha256'] = '0' * 64
+                elif mutate == 'outside': settings['editable_source'] = '../outside.tex'
+                elif mutate == 'invalid_pdf':
+                    pdf.write_bytes(b'%PDF-invalid')
+                    settings['pdf_sha256'] = hashlib.sha256(pdf.read_bytes()).hexdigest()
+                (Path(self.store.path).parent / 'resume-format.json').write_text(json.dumps(settings))
+                with patch('engine.document_pdf.render_document') as renderer:
+                    with self.assertRaisesRegex(ValueError, 'no generic-layout fallback'):
+                        self.service.create(self.job['id'], inventory['revision'])
+                    renderer.assert_not_called()
+
+    def test_selecting_or_removing_resume_source_stales_older_approvals_without_deleting_files(self):
+        legacy = self.approved()
+        self.pin_resume()
+        self.assertTrue(self.service.review(legacy['id'])['stale'])
+        self.assertTrue(self.service.file(legacy['id'], 'resume')[0].startswith(b'%PDF-'))
+        current = self.service.create(self.job['id'], self.service.inventory()['revision'])
+        self.service.approve(current['id'], current['revision'], True)
+        (Path(self.store.path).parent / 'resume-format.json').unlink()
+        self.assertTrue(self.service.review(current['id'])['stale'])
+        with self.assertRaises(ValueError): self.service.receipt(current['id'])
+
+    def test_matching_dated_education_uses_one_entry_and_retains_omission_evidence(self):
+        self.profile['education']['institution']='Fixture College'
+        self.profile['application_history']=dict(education=[dict(id='degree',confirmed=True,institution='Fixture College',degree='Bachelor of Technology',field_of_study='Electronics and Communication Engineering',start_month='2021-11',end_month='2025-07')])
+        draft=self.prepare();content,_=self.service.file(draft['id'],'resume')
+        text=' '.join(page.extract_text() for page in PdfReader(io.BytesIO(content)).pages)
+        self.assertEqual(text.count('Fixture College'),1)
+        self.assertIn('2021-11 - 2025-07',' '.join(text.split()))
+        self.assertNotIn('Confirmed education history',text)
+        self.assertTrue(any('Duplicate education summary' in fact['reason'] for fact in draft['omitted_facts']))
+
+    def test_distinct_graduation_year_does_not_silently_remove_education(self):
+        self.profile['education']['institution']='Fixture College'
+        self.profile['application_history']=dict(education=[dict(id='other-degree',confirmed=True,institution='Fixture College',degree='BTech',field_of_study='ECE',end_month='2024-07')])
+        draft=self.prepare();content,_=self.service.file(draft['id'],'resume')
+        text=' '.join(page.extract_text() for page in PdfReader(io.BytesIO(content)).pages)
+        self.assertEqual(text.count('Fixture College'),2)
+        self.assertFalse(any('Duplicate education summary' in fact['reason'] for fact in draft['omitted_facts']))
 
     def test_unconfirmed_facts_cannot_become_documents(self):
         inventory = self.service.seed(0)
@@ -88,6 +252,36 @@ class ApplicationDocumentTests(unittest.TestCase):
         self.profile['personal']['full_name'] = 'Changed Candidate'
         with self.assertRaises(ValueError):
             self.service.file(approved['id'], 'resume', True)
+
+    def test_receipt_and_check_add_trusted_identity_without_changing_v1_metadata(self):
+        approved=self.approved();receipt=self.service.receipt(approved['id'])
+        self.assertEqual(receipt['schema_version'],1)
+        self.assertEqual(set(receipt),{'schema_version','approval_id','job_url','files','company','title'})
+        self.assertEqual(receipt['company'],approved['job']['company'])
+        self.assertEqual(receipt['title'],approved['job']['title'])
+        self.assertEqual(receipt['approval_id'],approved['approval_id'])
+        self.assertEqual(receipt['job_url'],approved['job']['url'])
+        for variant,metadata in receipt['files'].items():
+            self.assertEqual(set(metadata),{'filename','sha256','bytes'})
+            self.assertEqual(metadata,{key:approved['artifacts'][variant][key] for key in metadata})
+            checked=self.service.approval_check(receipt['approval_id'],variant,receipt['job_url'],metadata['sha256'],metadata['filename'])
+            self.assertTrue(checked['valid'])
+            self.assertEqual(checked['company'],approved['job']['company'])
+            self.assertEqual(checked['title'],approved['job']['title'])
+            self.assertEqual(checked['sha256'],metadata['sha256'])
+        self.assertNotIn('candidate@example.invalid',json.dumps(receipt))
+
+    def test_client_receipt_identity_is_not_an_authoritative_input(self):
+        approved=self.approved();receipt=self.service.receipt(approved['id'])
+        receipt.update(company='Spoofed Company',title='Spoofed Role')
+        metadata=receipt['files']['resume']
+        checked=self.service.approval_check(receipt['approval_id'],'resume',receipt['job_url'],metadata['sha256'],metadata['filename'])
+        self.assertTrue(checked['valid'])
+        self.assertEqual(checked['company'],approved['job']['company'])
+        self.assertEqual(checked['title'],approved['job']['title'])
+        self.assertEqual(self.service.get(approved['id'])['job'],approved['job'])
+        legacy={key:value for key,value in receipt.items() if key not in ('company','title')}
+        self.assertTrue(self.service.approval_check(legacy['approval_id'],'resume',legacy['job_url'],metadata['sha256'],metadata['filename'])['valid'])
 
     def test_job_change_invalidates_exact_document_pair(self):
         approved = self.approved()

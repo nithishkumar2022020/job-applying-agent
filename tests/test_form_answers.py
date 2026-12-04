@@ -1,4 +1,5 @@
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +8,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from api.form_answers import form_answers_router
-from engine.application_documents import ApplicationDocuments
+from engine.application_documents import ApplicationDocuments, digest
 from engine.discovery import DiscoveryStore
 from engine.form_answers import FormAnswers
 from engine.profile_sync import ProfileSync
@@ -29,6 +30,41 @@ class FormAnswerTests(unittest.TestCase):
         self.answers=FormAnswers(self.store,lambda:self.profile,self.documents)
 
     def tearDown(self):self.temporary.cleanup()
+
+    def test_model_proposals_are_rerendered_from_facts_and_never_auto_approved(self):
+        from engine.answer_bridge import packet_for
+        draft=self.answers.create(URL,[field('Describe your background')])
+        packet=packet_for(draft)
+        fact=next(item for item in packet['facts'] if item['kind']=='skill')
+        proposals={'fixture':dict(state='proposed',answer='Fabricated claim must be ignored',fact_ids=[fact['id']],job_evidence_ids=[])}
+        staged=self.answers.stage_model_proposals(draft['id'],draft['revision'],proposals)
+        item=staged['answers'][0]
+        self.assertEqual(item['state'],'proposed')
+        self.assertTrue(item['review_required'])
+        self.assertNotIn('Fabricated',item['answer'])
+        self.assertIn(fact['text'],item['answer'])
+        with self.store.connect() as connection:
+            self.assertEqual(connection.execute('SELECT COUNT(*) FROM form_answer_rules').fetchone()[0],0)
+        with self.assertRaises(ValueError):self.answers.stage_model_proposals(draft['id'],draft['revision'],proposals)
+
+    def test_model_cannot_stage_unknown_facts_or_sensitive_field_answers(self):
+        draft=self.answers.create(URL,[field('Describe your background')])
+        with self.assertRaises(ValueError):
+            self.answers.stage_model_proposals(draft['id'],draft['revision'],{'fixture':dict(state='proposed',fact_ids=['invented'],job_evidence_ids=[])})
+        draft=self.answers.create(URL,[field('Do you require sponsorship?')])
+        with self.assertRaises(ValueError):
+            self.answers.stage_model_proposals(draft['id'],draft['revision'],{'fixture':dict(state='missing',fact_ids=[],job_evidence_ids=[])})
+
+    def test_local_answer_review_requires_explicit_action_and_never_reviews_sponsorship(self):
+        from engine.playwright_application import review_local_answers
+        draft=self.answers.create(URL,[field('Describe your background')])
+        reference=dict(id=draft['id'],revision=draft['revision'])
+        self.assertEqual(review_local_answers(self.answers,reference,ask=lambda prompt:'',show=lambda text:None),0)
+        self.assertEqual(self.answers.get(draft['id'])['answers'][0]['state'],'proposed')
+        self.assertEqual(review_local_answers(self.answers,reference,ask=lambda prompt:'APPROVE',show=lambda text:None),1)
+        draft=self.answers.create(URL,[field('Do you require sponsorship?')])
+        def never_ask(prompt):raise AssertionError('Sensitive question entered ordinary-answer review')
+        self.assertEqual(review_local_answers(self.answers,dict(id=draft['id'],revision=draft['revision']),ask=never_ask,show=lambda text:None),0)
 
     def test_background_is_composed_not_just_a_field_key_and_never_combines_internship(self):
         draft=self.answers.create(URL,[field('Tell us about yourself')])
@@ -111,6 +147,158 @@ class FormAnswerTests(unittest.TestCase):
         draft=self.answers.create(URL,[field('Describe your background')])
         with patch('engine.form_answers.time.time',return_value=draft['created']+1801):
             with self.assertRaisesRegex(ValueError,'expired'):self.answers.get(draft['id'])
+
+    def approve_answer(self,question,answer=None,**kwargs):
+        draft=self.answers.create(URL,[question],**kwargs)
+        return self.answers.approve(draft['id'],1,question['id'],answer,True)
+
+    def test_approved_reuse_is_opt_in_and_persists_with_explicit_provenance(self):
+        question=field('Tell us about yourself')
+        approved=self.approve_answer(question)
+        for kwargs in ({},{'reuse_approved':False}):
+            item=self.answers.create(URL,[question],**kwargs)['answers'][0]
+            self.assertEqual(item['state'],'proposed');self.assertTrue(item['review_required'])
+            self.assertTrue(item['learned']);self.assertNotIn('approval_source',item)
+        reused=self.answers.create(URL,[dict(question,id='rescanned')],None,False,True)
+        item=reused['answers'][0]
+        self.assertEqual(item['state'],'approved');self.assertFalse(item['review_required'])
+        self.assertEqual(item['answer'],approved['answers'][0]['answer'])
+        self.assertEqual(item['approval_source'],'previously_approved_same_context_reuse')
+        self.assertLessEqual(item['approved_at'],item['reused_at'])
+        self.assertEqual(self.answers.get(reused['id'])['answers'][0],item)
+        self.assertFalse(reused['submission_enabled']);self.assertEqual(reused['external_model_calls'],0)
+
+    def test_explicit_correction_of_unknown_question_can_be_reused_but_not_fabricated(self):
+        question=field('What motivates you?')
+        missing=self.answers.create(URL,[question],reuse_approved=True)['answers'][0]
+        self.assertEqual(missing['state'],'missing');self.assertIsNone(missing['answer'])
+        approved=self.approve_answer(question,'I want to build reliable software.')
+        self.assertEqual(approved['answers'][0]['approval_source'],'candidate_confirmed_correction')
+        reused=self.answers.create(URL,[question],reuse_approved=True)['answers'][0]
+        self.assertEqual(reused['state'],'approved')
+        self.assertEqual(reused['answer'],'I want to build reliable software.')
+        self.assertEqual(reused['fact_ids'],[])
+
+    def test_opt_in_never_approves_fresh_proposals_or_missing_facts(self):
+        for label,state in [('Tell us about yourself','proposed'),('Describe a project','missing'),('Unknown question','missing')]:
+            with self.subTest(label=label):
+                item=self.answers.create(URL,[field(label)],reuse_approved=True)['answers'][0]
+                self.assertEqual(item['state'],state);self.assertNotIn('approval_source',item)
+                self.assertTrue(item.get('review_required',True))
+
+    def test_reuse_requires_exact_application_question_context_and_constraints(self):
+        question=field('Tell us about yourself')
+        self.approve_answer(question)
+        for changed in [dict(question,label='Describe your background'),dict(question,context='For this team only'),dict(question,max_length=20),dict(question,required=False)]:
+            with self.subTest(field=changed):
+                item=self.answers.create(URL,[changed],reuse_approved=True)['answers'][0]
+                self.assertNotEqual(item['state'],'approved');self.assertFalse(item.get('learned',False))
+        item=self.answers.create(URL+'/other',[question],reuse_approved=True)['answers'][0]
+        self.assertEqual(item['state'],'proposed');self.assertNotIn('learned',item)
+
+    def test_profile_changes_invalidate_reused_drafts_and_memory(self):
+        question=field('Tell us about yourself')
+        self.approve_answer(question)
+        reused=self.answers.create(URL,[question],reuse_approved=True)
+        self.profile['skills_and_experience']['full_time_months']=7
+        with self.assertRaisesRegex(ValueError,'changed'):self.answers.get(reused['id'])
+        item=self.answers.create(URL,[question],reuse_approved=True)['answers'][0]
+        self.assertEqual(item['state'],'proposed');self.assertIn('7 months',item['answer'])
+        self.assertNotIn('learned',item)
+
+    def test_confirmed_fact_changes_invalidate_reused_drafts_and_memory(self):
+        inventory=self.documents.seed(0)
+        inventory=self.documents.add_fact(inventory['revision'],'project','Fixture project','Built a Python service.')
+        question=field('Tell us about yourself')
+        self.approve_answer(question)
+        reused=self.answers.create(URL,[question],reuse_approved=True)
+        self.documents.confirm(inventory['revision'],[inventory['facts'][-1]['id']])
+        with self.assertRaisesRegex(ValueError,'changed'):self.answers.get(reused['id'])
+        item=self.answers.create(URL,[question],reuse_approved=True)['answers'][0]
+        self.assertEqual(item['state'],'proposed');self.assertNotIn('learned',item)
+        self.assertIn('Python service',item['answer'])
+
+    def test_job_evidence_changes_invalidate_reuse_and_binding_is_still_required(self):
+        question=field('Why this role?')
+        job=dict(id='fixture-job',active=True,status='new',company='Fixture',title='Developer',description='Responsibilities: Build Python services.')
+        with patch.object(self.store,'get_job',return_value=job):
+            self.approve_answer(question,job_id=job['id'],binding_confirmed=True)
+            reused=self.answers.create(URL,[question],job['id'],True,True)
+            self.assertEqual(reused['answers'][0]['state'],'approved')
+            with self.assertRaisesRegex(ValueError,'Confirm'):
+                self.answers.create(URL,[question],job['id'],False,True)
+            job['description']='Responsibilities: Maintain RAG evaluation systems.'
+            with self.assertRaisesRegex(ValueError,'changed'):self.answers.get(reused['id'])
+            item=self.answers.create(URL,[question],job['id'],True,True)['answers'][0]
+            self.assertEqual(item['state'],'proposed');self.assertNotIn('learned',item)
+            job['active']=False
+            with self.assertRaisesRegex(ValueError,'non-excluded'):
+                self.answers.create(URL,[question],job['id'],True,True)
+
+    def test_forget_removes_automatic_reuse_and_existing_reused_drafts(self):
+        question=field('What motivates you?')
+        self.approve_answer(question,'I want to build reliable software.')
+        reused=self.answers.create(URL,[question],reuse_approved=True)
+        self.assertEqual(self.answers.forget(URL)['forgotten'],1)
+        with self.assertRaisesRegex(ValueError,'Unknown'):self.answers.get(reused['id'])
+        item=self.answers.create(URL,[question],reuse_approved=True)['answers'][0]
+        self.assertEqual(item['state'],'missing');self.assertIsNone(item['answer'])
+
+    def test_duplicate_questions_require_individual_review_even_with_singleton_memory(self):
+        question=field('Which previous company?')
+        self.approve_answer(question,'Company One')
+        fields=[dict(question,id='one'),dict(question,id='two')]
+        repeated=self.answers.create(URL,fields,reuse_approved=True)
+        for item in repeated['answers']:
+            self.assertFalse(item['rememberable']);self.assertEqual(item['state'],'missing')
+            self.assertIsNone(item['answer']);self.assertNotIn('approval_source',item)
+        approved=self.answers.approve(repeated['id'],1,'one','Company Two',True)
+        self.answers.approve(approved['id'],2,'two','Company Three',True)
+        self.assertEqual(self.answers.create(URL,[question],reuse_approved=True)['answers'][0]['answer'],'Company One')
+        self.assertTrue(all(item['state']=='missing' for item in self.answers.create(URL,fields,reuse_approved=True)['answers']))
+
+    def test_sensitive_and_manual_fields_cannot_reuse_even_stored_memory(self):
+        for label,kind in [('Expected salary','text'),('Work authorization','textarea'),('I certify all answers are accurate','checkbox'),('Upload resume','file'),('Skills','select')]:
+            with self.subTest(label=label):
+                question=dict(field(label),type=kind)
+                context=self.answers.context(URL)
+                rule=dict(answer='Yes',source='explicit_candidate_approval',form_scope=context['form_scope'])
+                signature=digest({key:value for key,value in question.items() if key!='id'})
+                with self.store.connect() as connection:
+                    connection.execute('INSERT OR REPLACE INTO form_answer_rules VALUES (?,?)',(digest([context['hash'],signature]),json.dumps(rule)))
+                draft=self.answers.create(URL,[question],reuse_approved=True)
+                self.assertEqual(draft['answers'][0]['state'],'manual')
+                self.assertIsNone(draft['answers'][0]['answer'])
+                with self.assertRaises(ValueError):self.answers.approve(draft['id'],1,'fixture','Yes',True)
+
+    def test_memory_requires_candidate_approval_provenance_and_matching_scope(self):
+        question=field('Tell us about yourself')
+        approved=self.approve_answer(question)
+        identifier=digest([approved['context_hash'],approved['answers'][0]['signature']])
+        for rule in [dict(answer='Unapproved answer',form_scope=approved['context']['form_scope']),dict(answer='Wrong scope',source='explicit_candidate_approval',form_scope='other')]:
+            with self.subTest(rule=rule):
+                with self.store.connect() as connection:
+                    connection.execute('UPDATE form_answer_rules SET data=? WHERE id=?',(json.dumps(rule),identifier))
+                item=self.answers.create(URL,[question],reuse_approved=True)['answers'][0]
+                self.assertEqual(item['state'],'proposed');self.assertNotIn('learned',item)
+
+    def test_api_reuse_is_strict_opt_in_and_does_not_change_fresh_drafts(self):
+        app=FastAPI();pairing=ProfileSync(self.store)
+        app.include_router(form_answers_router(lambda:self.answers,lambda:pairing))
+        question=field('Tell us about yourself');self.approve_answer(question)
+        with TestClient(app) as client:
+            payload=dict(form_url=URL,fields=[question]);headers={'Origin':'http://testserver'}
+            for extra,state in [({},'proposed'),({'reuse_approved':False},'proposed'),({'reuse_approved':True},'approved')]:
+                response=client.post('/api/agent/answers/draft',headers=headers,json=dict(payload,**extra))
+                self.assertEqual(response.status_code,200,response.text)
+                self.assertEqual(response.json()['answers'][0]['state'],state)
+            for invalid in ('true',1,None,[],{}):
+                response=client.post('/api/agent/answers/draft',headers=headers,json=dict(payload,reuse_approved=invalid))
+                self.assertEqual(response.status_code,422,response.text)
+            response=client.post('/api/agent/answers/draft',headers=headers,json=dict(payload,fields=[field('Describe your education')],reuse_approved=True))
+            self.assertEqual(response.status_code,200,response.text)
+            self.assertEqual(response.json()['answers'][0]['state'],'proposed')
+        with self.assertRaisesRegex(ValueError,'boolean'):self.answers.create(URL,[question],reuse_approved='true')
 
     def test_identical_repeated_questions_are_not_remembered_as_the_same_answer(self):
         fields=[dict(field('Which previous company?'),id='one'),dict(field('Which previous company?'),id='two')]

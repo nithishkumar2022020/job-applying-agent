@@ -80,6 +80,7 @@
       busy = true; controls();
       try {
         await task(); await rows();
+        window.dispatchEvent(new Event('roleatlas-application-updated'));
         $('workspaceStatus').textContent = 'Saved locally. No application submitted or verified by this workspace.';
       } catch (error) {
         $('workspaceStatus').textContent = error.message + ' Refresh before retrying a stale revision; your note is retained until refresh.';

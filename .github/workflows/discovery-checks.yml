@@ -19,6 +19,7 @@ jobs:
       - run: npm run build:upstream
       - run: python -m unittest discover -s tests -p 'test_*.py' -v
       - run: node --check web/app.js
+      - run: node --check web/outreach-handoff.js
       - run: node --check web/browser-alerts.js
       - run: node --check web/activity-logs.js
       - run: node --test tests/*.test.cjs
@@ -26,15 +27,24 @@ jobs:
       - run: node --check web/map-3d.js
       - run: node --check extension/popup.js && node --check extension/autofill.js
       - run: node --check extension/submission.js
+      - run: node --check extension/assistant-bridge.js && node --check extension/answer-drafts.js
       - run: node --check extension/profile-sync.js && node --check extension/field-learning.js && node --check extension/background.js && node --check extension/form-assistant.js && node --check extension/automatic-sites.js
       - run: python -m pip install playwright
       - run: python -m playwright install --with-deps chromium
+      - run: PYTHONPATH=.:tests python -m tests.check_playwright_application
+      - run: PYTHONPATH=.:tests python -m tests.check_playwright_navigation
       - name: Check installed application assistant on synthetic pages
         timeout-minutes: 5
         run: |
           CHROME=$(python -c "from playwright.sync_api import sync_playwright; runtime=sync_playwright().start(); print(runtime.chromium.executable_path); runtime.stop()")
           python tests/check_assistant_experience.py --executable "$CHROME"
           python tests/check_form_detection.py --executable "$CHROME"
+          python tests/check_installed_wizard_navigation.py --executable "$CHROME"
+          PYTHONPATH=. python tests/check_installed_answer_reuse.py --executable "$CHROME"
+          python tests/check_profile_choices_browser.py --executable "$CHROME"
+          python tests/check_unexpected_attachment_browser.py --executable "$CHROME"
+          PYTHONPATH=.:tests python tests/check_field_learning_browser.py --executable "$CHROME"
+          PYTHONPATH=.:tests python tests/check_saved_profile_browser.py --executable "$CHROME"
       - run: python tests/check_apply_browser.py
       - run: python tests/check_submission_browser.py
       - run: python tests/check_submission_popup.py
@@ -42,11 +52,23 @@ jobs:
       - run: python tests/check_upstream_catalogue_browser.py
       - run: PYTHONPATH=. python tests/check_grounded_application.py
       - run: PYTHONPATH=. python tests/check_answer_draft_ui.py
+      - run: PYTHONPATH=. python tests/check_assistant_bridge_ui.py
+      - run: PYTHONPATH=. python tests/check_active_assistant_loop.py
+      - run: PYTHONPATH=. python tests/check_compensation_browser.py
+      - run: PYTHONPATH=. python tests/check_authorization_browser.py
+      - run: python tests/check_reviewed_choice_browser.py
+      - run: PYTHONPATH=.:tests python tests/check_outreach_link_browser.py
       - run: python tests/check_history_records.py
       - run: PYTHONPATH=. python tests/check_profile_history_editor.py
       - run: python tests/check_wizard_agent.py
+      - run: python tests/check_wizard_navigation_browser.py
+      - run: PYTHONPATH=.:tests python tests/check_wizard_settling_browser.py
+      - run: PYTHONPATH=.:tests python tests/check_passive_badge_browser.py
+      - run: python tests/check_history_repeater_browser.py
       - run: python tests/check_wizard_assistant_ui.py
       - run: PYTHONPATH=. python tests/check_document_sync_browser.py
+      - run: python tests/check_document_bundle_browser.py
+      - run: PYTHONPATH=.:tests python tests/check_upload_context_browser.py
       - name: Check live and static workspace
         run: |
           python tests/seed_workspace.py --db /tmp/roleatlas-workspace-test.db

@@ -3002,6 +3002,78 @@
       ],
       "note": "Public board linked from the employer page. India eligibility and current vacancies are assessed separately.",
       "slug": "seekout"
+    },
+    {
+      "name": "Fastly · greenhouse careers [fastly]",
+      "company": "Fastly",
+      "category": "product",
+      "kind": "greenhouse",
+      "enabled": true,
+      "activation_status": "retrieval_verified",
+      "homepage": "https://www.fastly.com/about/jobs/apply?gh_jid=8405209",
+      "employer_id": "fastly",
+      "company_type": "product",
+      "company_size": "unknown",
+      "detail_limit": 25,
+      "max_jobs": 100,
+      "queries": [
+        "generative ai",
+        "python",
+        "graduate",
+        "trainee",
+        "software engineer",
+        "data"
+      ],
+      "note": "Public board linked from the employer page. India eligibility and current vacancies are assessed separately.",
+      "slug": "fastly"
+    },
+    {
+      "name": "Fiserv · workday careers [fiserv.wd5/EXT]",
+      "company": "Fiserv",
+      "category": "mnc",
+      "kind": "openroles",
+      "enabled": false,
+      "activation_status": "retrieval_failed",
+      "homepage": "https://careers.fiserv.com/us/en/search-results",
+      "employer_id": "fiserv",
+      "company_type": "mnc",
+      "company_size": "unknown",
+      "detail_limit": 25,
+      "max_jobs": 100,
+      "queries": [
+        "generative ai",
+        "python",
+        "graduate",
+        "trainee",
+        "software engineer",
+        "data"
+      ],
+      "note": "Public board linked from the employer page. India eligibility and current vacancies are assessed separately.",
+      "target": "workday:fiserv.wd5/EXT"
+    },
+    {
+      "name": "HubSpot · greenhouse careers [hubspotjobs]",
+      "company": "HubSpot",
+      "category": "product",
+      "kind": "greenhouse",
+      "enabled": true,
+      "activation_status": "retrieval_verified",
+      "homepage": "https://careers.hubspot.com/en/jobs/8316770/partner-development-manager-growth-accounts/",
+      "employer_id": "hubspot",
+      "company_type": "product",
+      "company_size": "unknown",
+      "detail_limit": 25,
+      "max_jobs": 100,
+      "queries": [
+        "generative ai",
+        "python",
+        "graduate",
+        "trainee",
+        "software engineer",
+        "data"
+      ],
+      "note": "Public board linked from the employer page. India eligibility and current vacancies are assessed separately.",
+      "slug": "hubspotjobs"
     }
   ]
 }

@@ -15,11 +15,12 @@ FORM = '''<!doctype html><meta charset="utf-8"><title>AI Engineer · Fixture Com
 <label>Email<input id="email" type="email" required></label><label>Months of full-time experience<input id="months" type="number" step="1" required></label>
 <label>Years of full-time experience<input id="years" type="number" step="1" required></label>
 <label>City<input id="city" required></label><label>Portfolio website<input id="website"></label>
+<label>What is your official notice period with your current employer?<input id="notice" required></label>
 <label>GPA out of 10<input id="gpa" type="number" min="0" max="10" step="0.1" required></label><label>Resume<input id="resume" type="file" required></label>
 <label>I agree to terms<input id="consent" type="checkbox" required></label><button type="submit">Submit application</button></form>
 <script>window.submits=0;document.querySelector('form').onsubmit=event=>{event.preventDefault();window.submits++;};</script>'''
 PROFILE = {'schema_version': 1, 'fields': {'first_name': 'Fixture', 'last_name': 'Candidate', 'middle_name': 'Middle',
-           'full_name': 'Fixture Candidate', 'email': 'fixture@example.invalid', 'full_time_months': '6', 'gpa': '3.2', 'gpa_scale': '4'}}
+           'full_name': 'Fixture Candidate', 'email': 'fixture@example.invalid', 'full_time_months': '6', 'gpa': '3.2', 'gpa_scale': '4', 'notice_days': '0'}}
 
 
 def main():
@@ -55,7 +56,7 @@ def main():
                     break
                 page.wait_for_timeout(100)
             panel = panels[0]
-            panel.wait_for_function('!document.getElementById("assist-start").disabled')
+            panel.wait_for_function('() => !document.getElementById("assist-start").disabled')
             assert not panel.locator('#known-first').is_checked()
             assert not panel.locator('#assistant-settings').evaluate('node=>node.open')
             assert page.input_value('#first') == ''
@@ -64,13 +65,37 @@ def main():
             assert page.input_value('#last') == 'Employer answer'
             assert page.input_value('#gpa') == ''
             assert page.input_value('#years') == ''
+            assert page.input_value('#notice') == ''
             assert not page.locator('#consent').is_checked()
-            panel.wait_for_function('document.getElementById("learning-questions").textContent.includes("City")')
+            panel.wait_for_function('() => document.getElementById("learning-questions").textContent.includes("City")')
             assert 'Portfolio' not in panel.locator('#learning-questions').inner_text()
             assert 'Portfolio' in panel.locator('#learning-optional').text_content()
             assert 'GPA' in panel.locator('#learning-handoffs').text_content()
-            assert 'required answer missing' in panel.locator('#fill-progress').inner_text()
+            progress=panel.locator('#fill-progress').inner_text()
+            assert 'scanned required fields need attention' in progress,progress
+            assert 'Documents and final review are separate' in progress,progress
+            assert 'required answers missing' not in progress,progress
+            assert int(progress.split(' · ')[1].split()[0])>=4,progress
+            panel.evaluate('updateProgress({manual:[{required:true,reason_code:"needs_user"}],fields:[]})')
+            assert '1 scanned required fields need attention' in panel.locator('#fill-progress').inner_text()
+            assert '0 missing answers · 1 required fields to review'==panel.locator('#question-count').inner_text()
+            panel.locator('#assist-start').click()
+            panel.wait_for_function('() => !document.getElementById("assist-start").disabled')
+            before_review=int(panel.locator('#fill-progress').inner_text().split()[0])
+            panel.locator('#review-panel').evaluate('node=>node.open=true')
+            notice=panel.locator('#fields .field').filter(has_text='What is your official notice period with your current employer?')
+            notice.locator('input[type=checkbox]').check()
+            panel.locator('#approve').check()
+            panel.locator('#fill').click()
+            page.wait_for_function('() => document.getElementById("notice").value==="0"')
+            panel.wait_for_function('(expected) => document.getElementById("fill-progress").textContent.startsWith(expected+" fields filled")',arg=before_review+1)
+            assert page.input_value('#last')=='Employer answer'
             assert page.evaluate('window.submits') == 0
+            page.set_viewport_size({'width': 360, 'height': 800})
+            assert panel.evaluate('document.documentElement.dataset.roleatlasView') == 'panel'
+            assert panel.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+            assert panel.evaluate('document.body.getBoundingClientRect().width <= innerWidth + 1')
+            page.set_viewport_size({'width': 1440, 'height': 1000})
             panel.locator('#known-first').check()
             page.wait_for_timeout(500)
             page.screenshot(path='/tmp/roleatlas-assistant-experience.png')

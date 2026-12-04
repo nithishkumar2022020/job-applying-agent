@@ -81,9 +81,39 @@ def main():
             popup.wait_for_function("window.currentProfile.fields.institution==='Fixture University'")
             assert profile['education']['institution']=='Fixture University'
             assert popup.evaluate('window.fills')==0
+            form.set_content('''<form><div data-automation-id="workExperience-1"><h3>Work experience 1</h3><label>Job title<input id="past-title" required></label><label>Company<input id="past-company" required></label></div><div data-automation-id="education-1"><h3>Education 1</h3><label>School<input id="past-school" required></label></div><button type="submit">Submit application</button></form>''')
+            history=form.evaluate('''()=>{
+              const preview=WranglerApply.preview({schema_version:1,fields:{current_job_title:'Current fixture role',institution:'Current fixture university'}});
+              return {preview,described:WranglerApply.describeLearning({token:preview.token}).fields};
+            }''')
+            assert len(history['preview']['fields'])==0
+            assert all(field['reason_code']=='history_review' and not field['canMap'] for field in history['preview']['manual'])
+            assert {field['history_scope']['kind'] for field in history['described']}=={'employment','education'}
+            history_questions=learning.observe('https://employer.example.invalid/apply',history['described'])
+            assert all(question['needs_history'] and not question['can_map'] and not question['can_answer'] for question in history_questions)
+            for enabled in (False,True):
+                popup.evaluate('''async ({history,enabled})=>{
+                  const snapshot={...history.preview,token:'fixture-plan',url:'https://employer.example.invalid/new-role'};
+                  document.getElementById('learning-enable').checked=enabled;
+                  chrome.scripting.executeScript=async request=>{
+                    if(request.files)return [];
+                    const [action]=request.args;
+                    if(action==='describeLearning')return [{result:{status:'unresolved',fields:history.described}}];
+                    throw Error('Unexpected history operation: '+action);
+                  };
+                  await RoleAtlasLearning.inspect(snapshot);
+                }''',dict(history=history,enabled=enabled))
+                questions=popup.locator('#learning-questions')
+                assert questions.locator('.manual-field').count()==2
+                assert 'Work history entry 1' in questions.inner_text() and 'Education history entry 1' in questions.inner_text()
+                assert 'Job title' in questions.inner_text() and 'Company' in questions.inner_text() and 'School' in questions.inner_text()
+                assert questions.locator('a[href="http://127.0.0.1:8011/#profile"]').count()==2
+                assert questions.locator('input,select,button').count()==0
+                assert popup.evaluate('window.fills')==0
+            assert form.input_value('#past-title')==form.input_value('#past-company')==form.input_value('#past-school')==''
             assert not errors,errors
             browser.close()
-    print('PASS: explicit missing-info prompt/save/rescan, guarded learned mapping and job-specific answer, unchecked review, no sensitive answer harvesting or automatic fills/submissions')
+    print('PASS: explicit missing-info prompt/save/rescan, grouped numbered-history questions with learning on/off, no global history mapping, guarded learned answers, no automatic fills/submissions')
 
 
 if __name__=='__main__':main()

@@ -11,6 +11,40 @@ ECE_DUTIES = re.compile(r'\b(hil|hardware[- ]in[- ](?:the[- ])?loop|ecu|firmware
 BACKEND = re.compile(r'\b(back[- ]?end|full[- ]?stack|rest\s*apis?|fastapi|django|flask|data (?:pipelines?|engineering))\b', re.I)
 THERMAL = re.compile(r'\b(thermal management|refrigeration|heat pump|vehicle energy flow)\b', re.I)
 AI_SOLUTIONS = re.compile(r'\b(?:ai|genai|generative ai|voice ai|llm)\s+solutions? engineer\b', re.I)
+SPECIALIST_STACKS = (
+    ('.NET', r'(?<!\w)(?:\.net(?:\s+core)?|dot[ -]?net|asp\.?net|c\#)(?!\w)'),
+    ('Angular', r'\bangular(?:js)?\b'),
+    ('React', r'\breact(?:js|\.js)?\b'),
+    ('Java', r'\bjava\b|\bspring\s*boot\b'),
+    ('PHP', r'\bphp\b|\blaravel\b'),
+    ('Ruby', r'\bruby\b|\bruby on rails\b'),
+    ('SAP', r'\bsap\b|\babap\b'),
+    ('Salesforce', r'\bsalesforce\b'),
+    ('front-end development', r'\bfront[- ]?end\b'),
+    ('network/WAN/WLAN engineering', r'\b(?:wan|wlan|sd[- ]?wan|lan|noc|network(?:ing)? engineer|network administrator|network operations|routing and switching)\b'),
+)
+
+
+def specialist_mismatch(title, sections, profile_skills):
+    saved = ' ; '.join(profile_skills)
+    for label, pattern in SPECIALIST_STACKS:
+        if re.search(pattern, saved, re.I):
+            continue
+        if label == 'front-end development' and re.search(r'\b(?:angular|react|vue|javascript|typescript)\b', saved, re.I):
+            continue
+        if re.search(pattern, title, re.I):
+            return f'Specialist stack mismatch: {label} role; this specialisation is not in the saved profile'
+        for section in sections:
+            if section['kind'] in ('company', 'preferred'):
+                continue
+            for statement in re.split(r'[;\n]|(?<=[.!?])\s+', section['text']):
+                if not re.search(pattern, statement, re.I):
+                    continue
+                if re.search(r'\b(?:preferred|optional|nice to have|good to have|not required|not mandatory|or|(?:any|at least) one of|such as|for example)\b|\be\.g\.', statement, re.I):
+                    continue
+                if re.search(r'\b(?:must|required|mandatory|essential)\b', section['heading'] + ' ' + statement, re.I):
+                    return f'Specialist stack mismatch: employer requires {label}, which is not in the saved profile'
+    return None
 
 
 def screening_title(title, company=''):

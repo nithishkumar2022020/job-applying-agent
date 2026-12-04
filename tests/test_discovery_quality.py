@@ -7,12 +7,42 @@ from unittest.mock import patch
 
 from engine.company_feeds import SourceResult
 from engine.discovery import DiscoveryStore, assess
-from engine.job_evidence import annual_compensation, description_sections, parse_date
+from engine.job_evidence import annual_compensation, description_sections, parse_date, role_sections
 from engine.job_identity import canonical_url, decorate
 from test_discovery import PROFILE, SOURCE, job
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_generic_preserved_paragraph_recovers_explicit_postgraduate_heading(self):
+        statement='MS/MTech, PhD in Electronics and Communication Engineering.'
+        data=dict(asdict(job(description='Responsibilities: Build Python systems. Educational qualification: '+statement+' Mandatory Skills: Python.')),category='product')
+        data['source_description_sections']=[dict(heading='Role details',kind='role',text=statement),dict(heading='Role details',kind='role',text='Python.')]
+        result=assess(data,PROFILE)
+        self.assertEqual(result['status'],'excluded')
+        self.assertTrue(any('Postgraduate qualification specified' in reason for reason in result['reasons']))
+        self.assertEqual(data['source_description_sections'][0]['heading'],'Role details')
+
+    def test_heading_recovery_preserves_preferred_and_ambiguous_context(self):
+        statement='MS/MTech, PhD in Electronics and Communication Engineering.'
+        source=[dict(heading='Role details',kind='role',text=statement)]
+        data=dict(source_description_sections=source,description='Responsibilities: Python. Preferred Qualifications: Educational qualification: '+statement)
+        self.assertEqual(role_sections(data)[0]['kind'],'preferred')
+        data['description']='Required Qualifications: '+statement+' Preferred Qualifications: '+statement
+        self.assertEqual(role_sections(data)[0]['heading'],'Role details')
+        data['source_description_sections']=[dict(heading='Employer supplied preference',kind='preferred',text=statement)]
+        data['description']='Educational qualification: '+statement
+        self.assertEqual(role_sections(data)[0]['kind'],'preferred')
+        data=dict(source_description_sections=[dict(heading='Role details',kind='role',text='MS')],description='About us: We build systems. Responsibilities: Python.')
+        self.assertEqual(role_sections(data)[0]['heading'],'Role details')
+
+    def test_heading_recovery_does_not_match_company_boilerplate_as_role_skills(self):
+        statement='Our company builds Python and RAG tools.'
+        data=dict(asdict(job(title='Office Assistant',description='About us: '+statement+' Responsibilities: Manage office supplies.')),category='product')
+        data['source_description_sections']=[dict(heading='Role details',kind='role',text=statement),dict(heading='Role details',kind='role',text='Manage office supplies.')]
+        result=assess(data,PROFILE)
+        self.assertEqual(result['matched_skills'],[])
+        self.assertEqual(result['status'],'excluded')
+
     def test_placeholder_dates_are_not_expiry_or_publication_evidence(self):
         self.assertIsNone(parse_date('0001-01-01T00:00:00'))
         self.assertIsNone(parse_date('0'))
