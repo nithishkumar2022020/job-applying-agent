@@ -9,7 +9,7 @@
   };
   const keys = Object.keys(names);
   const aliases = {
-    first_name:['first name','given name','forename','applicant first name','candidate first name'],
+    first_name:['first name','given name','given names','given name s','forename','applicant first name','candidate first name'],
     middle_name:['middle name'], last_name:['last name','family name','surname','applicant last name'],
     full_name:['full name','legal name','applicant name','candidate name','your name','name as per government id'],
     email:['email','email address','personal email','email id','contact email','your email'],

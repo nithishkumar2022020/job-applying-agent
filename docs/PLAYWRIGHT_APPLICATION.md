@@ -19,6 +19,14 @@ interrupted navigation require inspection, never an automatic retry.
 
 Independent optional scopes:
 
+- `--approve-open-application`: open one empty hidden application section using
+  one uniquely identified visible "Apply Now" / "Start application" fragment
+  link outside any form. The target must contain identifiable name/email fields
+  and a separate final control. Existing answers, changed role/link, disabled
+  controls, multiple targets or an interrupted attempt stop for manual review.
+  Only the proven same-document target/hash is permitted, not arbitrary fragment
+  navigation. This does not fill anything or approve uploading/submission; active
+  verification remains a manual handoff before normal filling.
 - `--approve-next`: at most five supported Next actions; `--max-steps 0..5`
   reduces the budget, which applies per explicit run/continue action.
 - `--approve-step-url 'https://employer.example/review'`: allow a specific
@@ -79,11 +87,22 @@ PDFs or the raw profile. Gemini selects evidence IDs or asks the user; local cod
 renders proposals. A proposal never approves/fills itself or learns a new fact.
 Other providers can implement the same `propose(draft)` contract.
 
+Current Gemini responses may attach an opaque `thoughtSignature` to the single
+JSON text part. The adapter accepts this documented metadata without exposing,
+interpreting or storing the signature as an answer. Thought text, tool calls,
+extra answer prose, unknown facts and incomplete plans still fail closed.
+Redacted error codes distinguish HTTP/quota failures, timeout, malformed
+response envelopes and invalid evidence recipes; provider error bodies and
+credentials are never included in those diagnostics.
+
 ## LaTeX and local archives
 
 The private `data/resume-format.json` pins the supplied source and reviewed PDF.
-With `compile_resume: true`, each pair freshly compiles that source. Resume
-wording is unchanged, **not automatically tailored**. The role-specific cover
+With `compile_resume: true`, each pair freshly compiles that source. Confirmed
+skills mentioned in the job can move an existing bullet earlier within the same
+work or project list; wording, list membership and ties stay unchanged. Older
+compiled drafts remain available for inspection but require a fresh pair and
+new approval before upload when the ordering algorithm changes. The role-specific cover
 letter uses confirmed facts and the same reviewed preamble/typography. Local
 compilation is cached-only, untrusted and time-bounded. Changed templates,
 unsafe commands, missing packages or overflow fail for review: no generic
@@ -91,7 +110,10 @@ layout fallback, silently omitted content or smaller fonts/margins.
 
 When a supported empty document input appears with an explicit job binding,
 the runner prepares a pair for review, not upload. Inventory confirmation is
-required; a document error does not block useful known-field entry.
+required; a document error does not block useful known-field entry. A visible
+form button explicitly asking to upload a resume or cover letter can also
+trigger local drafting when there is no supported native file input. The
+runner does not click that button or upload through it.
 
 Set `archive_root` to an absolute directory ending in `job application documents`.
 Each draft saves both PDFs, both `.tex` sources and a hash manifest:
@@ -126,3 +148,18 @@ refusal, final-review stop and separate one-use submission approval.
 This is not proof of support for every employer or live provider availability.
 Further supervised real-world verification remains. Do not reapply to the
 already-submitted Sarvam role as a test.
+
+Optional manual integration checks (not enabled in normal CI):
+
+```sh
+PYTHONPATH=.:tests .venv/bin/python -m tests.check_playwright_application \
+  --latex --live-gemini --confirm-billing-disabled \
+  --executable '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
+```
+
+This requires local Tectonic/cached packages and the privately configured key.
+It allows one live provider request for synthetic professional facts, compiles
+synthetic documents in the supplied LaTeX typography, verifies private company
+archives and uploads only to intercepted fake employer forms. It never sends
+the candidate's resume or personal profile to the provider and never submits
+to a real employer. Omit `--live-gemini` to keep provider calls mocked.

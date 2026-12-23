@@ -52,9 +52,12 @@ def main():
         setup(); result = run()
         assert result['state'] == 'final_review' and result['rows_added'] == 2, result
         saved = dict(page.evaluate('window.saved'))
-        assert saved['workExperience-1-0'] == 'Existing Employer'
-        assert saved['workExperience-2-0'] == 'Internship Employer' and saved['workExperience-2-1'] == 'Research Intern'
-        assert saved['education-1-0'] == 'Fixture College' and saved['education-2-0'] == 'Fixture School'
+        assert saved == {
+            'workExperience-1-0': 'Existing Employer', 'workExperience-1-1': 'AI Engineer',
+            'workExperience-2-0': 'Internship Employer', 'workExperience-2-1': 'Research Intern',
+            'education-1-0': 'Fixture College', 'education-1-1': 'B.Tech',
+            'education-2-0': 'Fixture School', 'education-2-1': 'Secondary',
+        }, saved
         assert page.evaluate('window.addClicks') == 2 and not page.locator('#consent').is_checked()
         setup(); page.locator('#work-rows').evaluate('node=>node.replaceChildren()'); result = run()
         assert result['state'] == 'final_review' and result['rows_added'] == 3, result

@@ -25,6 +25,7 @@ from datetime import date
 import httpx
 
 from engine.answer_bridge import packet_for, render_plans
+from engine.gemini_credentials import valid_gemini_key
 
 
 ENGINE = 'gemini_fact_selector'
@@ -84,18 +85,27 @@ def _json_loads(value):
                       parse_constant=invalid_constant)
 
 
+class ProviderError(ValueError):
+    def __init__(self, code):
+        self.code = code if re.fullmatch(r'http_[1-5][0-9]{2}|response_bounds|invalid_json', code) else 'provider_error'
+        super().__init__('Provider request failed; inspect the redacted error code')
+
+
 def _gemini_transport(*, url, headers, payload, timeout):
     started = time.monotonic()
     with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
         with client.stream('POST', url, headers=headers, json=payload) as response:
             if response.status_code != 200:
-                raise ValueError('Provider unavailable')
+                raise ProviderError('http_'+str(response.status_code))
             body = bytearray()
             for chunk in response.iter_bytes():
                 body.extend(chunk)
                 if len(body) > MAX_BYTES or time.monotonic() - started > timeout:
-                    raise ValueError('Provider response exceeded bounds')
-    return _json_loads(body.decode('utf-8'))
+                    raise ProviderError('response_bounds')
+    try:
+        return _json_loads(body.decode('utf-8'))
+    except (ValueError, UnicodeError):
+        raise ProviderError('invalid_json') from None
 
 
 def _schema(packet):
@@ -125,8 +135,13 @@ def _plans(response):
     if any(rating.get('blocked') is True for rating in candidate.get('safetyRatings', [])):
         raise ValueError('Blocked candidate')
     parts = candidate['content']['parts']
-    if not isinstance(parts, list) or len(parts) != 1 or set(parts[0]) != {'text'}:
+    if (not isinstance(parts, list) or len(parts) != 1 or not isinstance(parts[0], dict)
+            or 'text' not in parts[0] or set(parts[0]) - {'text', 'thoughtSignature', 'thought'}
+            or parts[0].get('thought', False) is not False):
         raise ValueError('Only one plain JSON text part is accepted')
+    signature = parts[0].get('thoughtSignature')
+    if signature is not None and (not isinstance(signature, str) or not signature or len(signature.encode('utf-8')) > MAX_BYTES):
+        raise ValueError('Invalid opaque signature metadata')
     text = parts[0]['text']
     if not isinstance(text, str) or len(text.encode('utf-8')) > MAX_BYTES:
         raise ValueError('Invalid response text')
@@ -161,6 +176,7 @@ class ApplicationReasoner:
         self._lock = threading.Lock()
         self._attempted_calls = 0
         self.last_status = 'disabled'
+        self.last_error_code = None
 
     @property
     def attempted_calls(self):
@@ -168,13 +184,14 @@ class ApplicationReasoner:
             return self._attempted_calls
 
     def propose(self, draft):
+        self.last_error_code = None
         if self._enabled is not True:
             self.last_status = 'disabled'
             return {}
         if self._consent is not True or self._attestation is not True:
             self.last_status = 'unauthorized'
             return {}
-        if (not isinstance(self._api_key, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,512}', self._api_key)
+        if (not valid_gemini_key(self._api_key)
                 or not isinstance(self._model, str)
                 or not re.fullmatch(r'gemini-[A-Za-z0-9][A-Za-z0-9._-]{0,99}', self._model)):
             self.last_status = 'not_configured'
@@ -218,11 +235,20 @@ class ApplicationReasoner:
                 payload=payload, timeout=self._timeout)
             if time.monotonic() - started > self._timeout:
                 raise TimeoutError('Late provider response')
-        except Exception:
+        except Exception as error:
             self.last_status = 'provider_error'
+            self.last_error_code = (error.code if isinstance(error, ProviderError) else
+                                    'timeout' if isinstance(error, (httpx.TimeoutException, TimeoutError)) else
+                                    'network_error' if isinstance(error, httpx.NetworkError) else 'provider_error')
             return {}
         try:
-            proposals = render_plans(_plans(response), packet)
+            plans = _plans(response)
+        except Exception:
+            self.last_status = 'invalid_response'
+            self.last_error_code = 'invalid_response_envelope'
+            return {}
+        try:
+            proposals = render_plans(plans, packet)
             for proposal in proposals.values():
                 proposal.update(engine=ENGINE, external_model_calls=1,
                                 review_required=True, generated_prose=False)
@@ -232,6 +258,7 @@ class ApplicationReasoner:
             json.dumps(proposals, allow_nan=False)
         except Exception:
             self.last_status = 'invalid_response'
+            self.last_error_code = 'invalid_fact_recipe'
             return {}
         self.last_status = 'review_required'
         return proposals

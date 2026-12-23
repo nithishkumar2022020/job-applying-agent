@@ -3,6 +3,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from engine.events import EventLog
+from engine.job_feedback import JobFeedback
 
 IST = ZoneInfo('Asia/Kolkata')
 
@@ -37,6 +38,8 @@ class AlertStore:
             ''')
 
     def observe(self, snapshot, clock=None):
+        feedback = JobFeedback(self.store).state()
+        snapshot = {**snapshot, 'jobs': [job for job in snapshot['jobs'] if not JobFeedback.effect(job, feedback)['hidden']]}
         clock = clock or datetime.now(timezone.utc)
         initialized = self.store.meta('alerts_baselined')
         known_sources = set(self.store.meta('alert_sources') or [])
@@ -100,6 +103,8 @@ class AlertStore:
                     unread=unread, next_cursor=rows[-1][0] if len(rows) == limit else None)
 
     def claim(self, jobs, clock=None):
+        feedback = JobFeedback(self.store).state()
+        jobs = [job for job in jobs if not JobFeedback.effect(job, feedback)['hidden']]
         clock = clock or datetime.now(timezone.utc)
         if clock.astimezone(IST).hour >= 22 or clock.astimezone(IST).hour < 8:
             return dict(token=None, items=[])
@@ -111,6 +116,12 @@ class AlertStore:
             rows = connection.execute("SELECT id,data FROM alerts WHERE delivery_at<=? AND (state='pending' OR (state='claimed' AND lease_until<?)) ORDER BY id LIMIT 20", (clock.isoformat(), clock.isoformat())).fetchall()
             for identifier, raw in rows:
                 data = json.loads(raw)
+                if data['kind'] == 'digest':
+                    data['items'] = [item for item in data.get('items', []) if item.get('job_id') in current]
+                    if not data['items']:
+                        connection.execute("UPDATE alerts SET state='cancelled' WHERE id=?", (identifier,))
+                        continue
+                    data['title'] = f"{len(data['items'])} leads to review"
                 if data['kind'] == 'strong' and not strong_match(current.get(data['job_id'], {})):
                     connection.execute("UPDATE alerts SET state='cancelled' WHERE id=?", (identifier,))
                     continue

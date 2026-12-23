@@ -26,3 +26,8 @@ class PlaywrightConfigurationTests(unittest.TestCase):
             with self.subTest(target=target), self.assertRaises(ValueError):
                 RunApproval('https://example.invalid/apply', enter_saved_facts=True, step_urls=(target,)).validate()
         RunApproval('https://example.invalid/apply', enter_saved_facts=True, step_urls=('https://example.invalid/review',)).validate()
+
+    def test_application_entry_needs_a_boolean_approval(self):
+        for value in ('true', 1, None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                RunApproval('https://example.invalid/apply', enter_saved_facts=True, open_application=value).validate()

@@ -5,5 +5,8 @@ Reviewed commit: 1d5f668f2465a46534deb952a9ae9613b9f58cc3
 Adapted component: controls.js platform detection.
 The complete upstream licence is in CAREER_AGENT_LICENSE.txt.
 
-RoleAtlas's approval gates, dropdown/radio adapters and diagnostics are local
-implementations. No AGPL seeder, API or web application code is included.
+The Workday dropdown fallback in autofill.js adapts the before/after listbox
+discovery technique from extension/src/lib/autofill/fields.ts at the same
+commit (MIT), restricted to a single new adjacent menu in the field wrapper.
+Approval gates, radio handling and diagnostics are local implementations.
+No AGPL seeder, API or web application code is included in the extension.

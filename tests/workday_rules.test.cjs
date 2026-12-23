@@ -3,6 +3,9 @@ const assert = require('node:assert/strict');
 const rules = require('../extension/rules.js');
 
 test('common Workday contact and education labels use separate saved fields', () => {
+  assert.equal(rules.fieldKey('Given Name(s)*'), 'first_name');
+  assert.equal(rules.fieldKey('Given Names'), 'first_name');
+  assert.equal(rules.fieldKey('Reference given name(s)'), null);
   assert.equal(rules.fieldKey('Address Line 2'), 'address_line2');
   assert.equal(rules.fieldKey('School or University'), 'institution');
   assert.equal(rules.fieldKey('Country Phone Code'), 'phone_country_code');

@@ -1,5 +1,5 @@
 (() => {
-  if(globalThis.WranglerApply?.api_version===16)return;
+  if(globalThis.WranglerApply?.api_version===20)return;
   globalThis.WranglerApply?.cancel?.();
   let plan=null, cancelled=false, busy=false;
   const visible=element=>{
@@ -30,7 +30,15 @@
   }
   function describe(element){
     const labelledBy=(element.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean).map(id=>document.getElementById(id)?.textContent||'').join(' ').trim();
-    const label=[...(element.labels||[])].map(labelText).join(' ').trim();
+    let label=[...(element.labels||[])].map(labelText).join(' ').trim();
+    if(!label&&!labelledBy&&!element.hasAttribute('aria-label')&&element.matches('form .form-group > input[type="text"]')){
+      const key=element.id.match(/^applicant_lead_attributes\[(first_name|last_name|email|mobile)\]$/)?.[1];
+      const wrapper=element.parentElement, labels=wrapper.querySelectorAll(':scope > label');
+      if(key&&element.name==='applicant[lead_attributes['+key+']]'&&labels.length===1&&!labels[0].hasAttribute('for')&&visible(labels[0])&&wrapper.querySelectorAll('input,textarea,select').length===1){
+        const caption=labelText(labels[0]);
+        if(ApplyRules.matchField({label:caption}).key===(key==='mobile'?'phone':key))label=caption;
+      }
+    }
     const group=element.closest('fieldset,[role=group]');
     const section=element.closest('section');
     const heading=section?.querySelector(':scope > h2,:scope > h3');
@@ -71,7 +79,7 @@
   }
   function adapter(element){
     if(element.type==='radio'&&globalThis.RoleAtlasControls?.radioGroup(element).length)return 'radio';
-    if(element.tagName==='BUTTON'&&element.type==='button'&&element.getAttribute('aria-haspopup')==='listbox'&&(element.getAttribute('aria-controls')||element.getAttribute('aria-owns')))return 'dropdown';
+    if(element.tagName==='BUTTON'&&element.type==='button'&&element.getAttribute('aria-haspopup')==='listbox'&&(element.getAttribute('aria-controls')||element.getAttribute('aria-owns')||element.parentElement?.matches('[data-automation-id^="formField-"]')))return 'dropdown';
     if(element.tagName==='SELECT'&&!element.multiple)return 'select';
     if(element.tagName==='TEXTAREA')return 'textarea';
     if(element.tagName==='INPUT'&&['text','email','tel','url','number','search','date','month'].includes(element.type)){
@@ -325,10 +333,18 @@
           continue;
         }
         if(field.adapter==='dropdown'){
+          const parent=element.parentElement;
+          const before=new Set(document.querySelectorAll('[role="listbox"]'));
+          const ownedMenu=()=>{
+            if(element.hasAttribute('aria-controls')||element.hasAttribute('aria-owns'))return RoleAtlasControls.linkedList(element);
+            if(element.parentElement!==parent||!parent.matches('[data-automation-id^="formField-"]')||parent.querySelectorAll('[aria-haspopup="listbox"]').length!==1)return null;
+            const added=[...document.querySelectorAll('[role="listbox"]')].filter(node=>!before.has(node));
+            return added.length===1&&added[0]===element.nextElementSibling?added[0]:null;
+          };
           element.click();
           let choice=null,box=null;
           for(let attempt=0;attempt<20&&!interrupted();attempt++){
-            box=RoleAtlasControls.linkedList(element);
+            box=ownedMenu();
             if(box?.getAttribute('aria-multiselectable')==='true')break;
             const available=box?[...box.querySelectorAll('[role="option"]')].filter(node=>node.closest('[role="listbox"]')===box&&visible(node)):[];
             const match=optionChoice(field,available.map((node,index)=>({value:String(index),text:node.textContent.trim(),disabled:node.getAttribute('aria-disabled')==='true'||node.matches(':disabled')})));
@@ -336,7 +352,7 @@
             await new Promise(done=>setTimeout(done,100));
           }
           if(interrupted()||!fresh(field)||!empty(element))return {status:'handoff',message:'Dropdown or page changed. Review any partial values.',filled,skipped};
-          if(choice?.isConnected&&RoleAtlasControls.linkedList(element)===box&&safeOption(choice)){
+          if(choice?.isConnected&&ownedMenu()===box&&safeOption(choice)){
             choice.click();let confirmed=false;
             for(let wait=0;wait<10&&!interrupted();wait++){
               const displayed=element.getAttribute('aria-valuetext')||element.textContent.trim(),collapsed=element.getAttribute('aria-expanded')==='false'||!box.isConnected||!visible(box);
@@ -414,5 +430,29 @@
     const result=await performFill(request,attachments);
     return attachments?.changed()?{...result,status:'handoff',unexpected_attachment:true,message:'An attachment appeared or changed during autofill. The employer or another extension may have restored a document. Stopped without removing it or submitting; review the employer page and its documents before continuing.'}:result;
   }
-  globalThis.WranglerApply={api_version:16,preview,resolve,describeUnresolved,describeLearning,applyLearning,fill,recordCoverage,status:()=>({busy}),cancel:()=>{cancelled=true;return {status:'stopping'};}};
+  function preflight(){
+    const message=busy?'Filling is already in progress.':blocked();
+    return message?{status:'handoff',message}:{status:'ready'};
+  }
+  function readback(profile){
+    if(blocked()||busy)return [];
+    const {fields}=ApplyRules.validateProfile(profile);
+    const matches=new Map();
+    for(const element of document.querySelectorAll('input,select,textarea,button[aria-haspopup="listbox"]')){
+      if(!visible(element)||unavailable(element)||historyScope(element)||!adapter(element)||['radio','file'].includes(element.type))continue;
+      const descriptor=describe(element), match=ApplyRules.matchField(descriptor);
+      if(!match.key||match.confidence<.9||!Object.hasOwn(fields,match.key))continue;
+      const key=match.key, expected=fields[key], control=adapter(element);
+      const shown=control==='combobox'?RoleAtlasControls.selectedDisplay(element):control==='dropdown'?
+        element.getAttribute('aria-valuetext')||element.textContent.trim():control==='select'?element.selectedOptions[0]?.textContent.trim():element.value;
+      const valid=element.getAttribute('aria-invalid')!=='true'&&(!element.willValidate||element.validity.valid);
+      const equal=control==='input'||control==='textarea'?shown===expected:
+        Boolean(shown&&ApplyRules.optionMatch(key,expected,[{value:'displayed',text:shown}],fields));
+      const entries=matches.get(key)||[];
+      entries.push({key,label:title(descriptor),status:valid&&equal?'verified':shown?'not_verified':'empty'});
+      matches.set(key,entries);
+    }
+    return [...matches.values()].flatMap(entries=>entries.length===1?entries:entries.map(entry=>({...entry,status:'ambiguous'})));
+  }
+  globalThis.WranglerApply={api_version:20,preflight,readback,preview,resolve,describeUnresolved,describeLearning,applyLearning,fill,recordCoverage,status:()=>({busy}),cancel:()=>{cancelled=true;return {status:'stopping'};}};
 })();

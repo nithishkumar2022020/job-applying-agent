@@ -96,6 +96,19 @@ class ApplicationDocumentTests(unittest.TestCase):
         self.assertEqual(draft['status'], 'draft')
         self.assertFalse(draft['resume_source']['tailored'])
 
+    def test_previous_compilation_policy_keeps_preview_but_blocks_upload(self):
+        source, pdf, settings = self.pin_resume()
+        settings['compile_resume'] = True
+        (Path(self.store.path).parent / 'resume-format.json').write_text(json.dumps(settings))
+        with patch('engine.application_documents.render_resume', return_value=(pdf.read_bytes(), source.read_bytes())):
+            draft = self.approved()
+        draft.pop('resume_order_version')
+        self.service._save(draft)
+        self.assertTrue(self.service.review(draft['id'])['stale'])
+        self.assertEqual(self.service.file(draft['id'], 'resume')[0], pdf.read_bytes())
+        with self.assertRaisesRegex(ValueError, 'tailoring changed'):
+            self.service.receipt(draft['id'])
+
     def test_playwright_document_binding_requires_exact_job_confirmation(self):
         from engine.playwright_application import approved_documents_for_application
         draft = self.approved()

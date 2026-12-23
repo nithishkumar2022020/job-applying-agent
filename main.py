@@ -25,7 +25,27 @@ def main():
     service = commands.add_parser('service', help='Run or manage the lightweight macOS login service')
     service.add_argument('action', choices=['run', 'install', 'start', 'stop', 'restart', 'status', 'uninstall'])
     service.add_argument('--port', type=int, default=8011)
+    credentials = commands.add_parser('credentials', help='Hidden local Gemini setup; never enables AI or prints a key')
+    credentials.add_argument('action', choices=['setup', 'status', 'clear'])
     args = parser.parse_args()
+    from engine.local_credentials import CredentialError, credential_status, clear_credentials, load_local_credentials, setup_credentials
+    if args.command == 'credentials':
+        try:
+            if args.action == 'setup':
+                settings = yaml.safe_load((base / 'config/settings.yaml').read_text()) or {}
+                default = os.environ.get('ROLEATLAS_APPLICATION_MODEL') or os.environ.get('GEMINI_MODEL') or credential_status(base)['model'] or settings.get('ai', {}).get('gemini', {}).get('model', '')
+                if default.startswith('gemini-2.0-'):
+                    print('The saved Gemini 2.0 model is retired. Choose an available model ID from AI Studio; no model is changed automatically.')
+                    default = ''
+                result = setup_credentials(base, default)
+                print(json.dumps(result, indent=2))
+                print('Saved locally only. Restart an already-running backend once with: python main.py service restart. AI remains off until explicitly enabled.')
+            else:
+                print(json.dumps(credential_status(base) if args.action == 'status' else clear_credentials(base), indent=2))
+        except CredentialError as error:
+            parser.error(str(error))
+        return
+    load_local_credentials(base)
     if args.command == 'service':
         if args.action == 'run':
             os.environ['ROLEATLAS_BACKGROUND'] = '1'

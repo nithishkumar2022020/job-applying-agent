@@ -12,7 +12,7 @@ import yaml
 from engine.apply_profile import export_apply_profile
 
 
-SCRIPTS = ('rules.js', 'controls.js', 'autofill.js', 'answer-runtime.js',
+SCRIPTS = ('rules.js', 'controls.js', 'application-entry.js', 'autofill.js', 'answer-runtime.js',
            'attachment.js', 'document-runner.js', 'wizard.js')
 
 
@@ -27,6 +27,8 @@ class RunApproval:
     upload_documents: bool = False
     max_steps: int = 5
     step_urls: tuple = ()
+    open_application: bool = False
+    allowed_profile_keys: tuple = ()
 
     def validate(self):
         parsed = urlsplit(self.url)
@@ -36,6 +38,12 @@ class RunApproval:
             raise ValueError('Saved-field entry approval and a zero-to-five Next budget are required')
         if not isinstance(self.step_urls, tuple) or len(self.step_urls) > 5:
             raise ValueError('Approve at most five exact additional same-origin step URLs')
+        if type(self.open_application) is not bool:
+            raise ValueError('Application opening requires an explicit boolean approval')
+        if (not isinstance(self.allowed_profile_keys, tuple)
+                or any(not isinstance(key, str) or not key for key in self.allowed_profile_keys)
+                or self.allowed_profile_keys and (self.add_history or self.reuse_answers)):
+            raise ValueError('A scoped profile fill cannot add history or reuse screening answers')
         for value in self.step_urls:
             step = urlsplit(value)
             if step.scheme != 'https' or step.netloc != parsed.netloc or step.username or step.password or step.fragment:
@@ -83,7 +91,14 @@ class PlaywrightApplication:
         self.log(item)
 
     def _guard(self, page, approval, profile):
-        if page.url not in (approval.url, *approval.step_urls):
+        allowed = page.url in (approval.url, *approval.step_urls)
+        if not allowed and approval.open_application:
+            try:
+                allowed = page.evaluate('request=>Boolean(globalThis.RoleAtlasApplicationEntry&&request.approved.some(url=>RoleAtlasApplicationEntry.allows(url,request.current)))',
+                                        dict(approved=[approval.url,*approval.step_urls],current=page.url))
+            except Exception:
+                allowed = False
+        if not allowed:
             raise ValueError('Application URL changed. No continuation or retry without a fresh approval.')
         if export_apply_profile(self.profile_loader()) != profile:
             raise ValueError('Saved profile changed. Review the new profile before restarting.')
@@ -93,6 +108,7 @@ class PlaywrightApplication:
         report.pop('answer_draft', None)
         report.pop('reasoning', None)
         report.pop('reasoning_status', None)
+        report.pop('reasoning_error_code', None)
         scan = page.evaluate('RoleAtlasAnswerRuntime.scan()')
         if scan.get('status') not in ('scanned', 'fields') or not scan.get('fields'):
             report['manual_controls'] = scan.get('issues', [])
@@ -116,10 +132,12 @@ class PlaywrightApplication:
         if pending and self.reasoner is not None:
             report['reasoning'] = self.reasoner.propose(draft)
             report['reasoning_status'] = self.reasoner.last_status
+            report['reasoning_error_code'] = getattr(self.reasoner, 'last_error_code', None)
             if report['reasoning']:
                 draft = self.answers.stage_model_proposals(draft['id'], draft['revision'], report['reasoning'])
                 report['answer_draft'] = dict(id=draft['id'], revision=draft['revision'])
-            self._record(report, 'reasoning_proposals_require_review')
+            self._record(report, 'reasoning_result', status=report['reasoning_status'],
+                         error_code=report['reasoning_error_code'], proposals=len(report['reasoning']))
 
     def _advance(self, page, approval, profile, request, report):
         if request['allow_next'] is not True:
@@ -223,7 +241,8 @@ class PlaywrightApplication:
         scan = page.evaluate('RoleAtlasAttachment.scan()')
         requested = [field for field in scan.get('fields', [])
                      if re.search(r'\b(?:resume|cv|curriculum vitae|cover[ -]?letter)\b', field['label'], re.I)]
-        if not requested:
+        manual_upload = not requested and any(variant in ('resume', 'cover_letter') for variant in scan.get('draft_requests', []))
+        if not requested and not manual_upload:
             return
         if not job_id or job_binding_confirmed is not True:
             report['document_status'] = 'Confirm the saved job matches this application before drafting documents.'
@@ -249,6 +268,8 @@ class PlaywrightApplication:
         report['document_draft'] = dict(id=draft['id'], revision=draft['revision'], status=draft['status'],
                                        local_archive=draft.get('local_archive'))
         report['document_status'] = 'Documents prepared for review; no upload approval was inferred.'
+        if manual_upload:
+            report['document_status'] += ' Custom upload control detected; attach manually after review.'
         self._record(report, 'document_pair_prepared_for_review')
 
     def run(self, page, approval, *, job_id=None, job_binding_confirmed=False, receipt=None, variants=()):
@@ -259,12 +280,26 @@ class PlaywrightApplication:
         report = dict(state='starting', fields_filled=0, answers_filled=0, documents_attached=0,
                       next_clicks=0, questions=[], manual_controls=[], events=[],
                       submitted=False, submission_clicks=0, submission_readiness='not_verified', _profile=profile)
+        fill_profile = profile if not approval.allowed_profile_keys else {
+            'schema_version': profile['schema_version'],
+            'fields': {key: value for key, value in profile['fields'].items() if key in approval.allowed_profile_keys},
+        }
         try:
             for step in range(approval.max_steps + 1):
                 self._guard(page, approval, profile)
                 for filename in SCRIPTS:
                     page.add_script_tag(content=(self.base / 'extension' / filename).read_text())
-                request = dict(profile=profile, approved=True, max_steps=1, prepare_only=True,
+                if step == 0 and approval.open_application:
+                    entry = page.evaluate('RoleAtlasApplicationEntry.preview()')
+                    if entry.get('status') == 'preview':
+                        self._guard(page, approval, profile)
+                        entry = page.evaluate('request=>RoleAtlasApplicationEntry.open(request)', dict(token=entry['token'],approved=True))
+                        self._record(report, 'application_entry_result', status=entry.get('status'))
+                    if entry.get('status') not in ('opened', 'not_needed'):
+                        report.update(state='manual',message=entry.get('message','Application opening needs manual review'))
+                        return report
+                    self._guard(page, approval, profile)
+                request = dict(profile=fill_profile, approved=True, max_steps=1, prepare_only=True,
                                allow_next=False, allow_history_rows=approval.add_history,
                                max_history_rows=max(0, 5-report.get('rows_added', 0)), allow_profile_choices=approval.select_profile_choices)
                 result = page.evaluate('request=>RoleAtlasWizard.run(request)', request)
@@ -279,6 +314,7 @@ class PlaywrightApplication:
                 self._attach(page, approval, report, receipt, variants)
                 self._questions(page, approval, report, job_id, job_binding_confirmed)
                 self._guard(page, approval, profile)
+                report['required_checklist'] = page.evaluate('RoleAtlasWizard.checklist()')
                 request.update(prepare_only=False, single_step=True, allow_next=approval.advance_steps and step < approval.max_steps,
                                allow_history_rows=False, max_history_rows=0)
                 result = self._advance(page, approval, profile, request, report)
@@ -288,6 +324,9 @@ class PlaywrightApplication:
                 report['required_missing_count'] = len(report['missing'])
                 self._record(report, 'step_result', state=report['state'], next_clicks=result.get('steps', 0), fields_filled=result.get('filled', 0))
                 if report['state'] != 'step_advanced':
+                    self._guard(page, approval, profile)
+                    report['required_checklist'] = page.evaluate('RoleAtlasWizard.checklist()')
+                    report['profile_readback'] = page.evaluate('profile=>WranglerApply.readback(profile)', fill_profile)
                     return report
             report.update(state='paused', message='Approved navigation budget exhausted; review before continuing')
         except Exception as error:
@@ -376,6 +415,7 @@ def main():
     parser.add_argument('--url', required=True)
     parser.add_argument('--approve-fill', action='store_true')
     parser.add_argument('--approve-next', action='store_true')
+    parser.add_argument('--approve-open-application', action='store_true')
     parser.add_argument('--approve-history', action='store_true')
     parser.add_argument('--approve-choices', action='store_true')
     parser.add_argument('--max-steps', type=int, default=5)
@@ -391,9 +431,12 @@ def main():
     parser.add_argument('--confirm-billing-disabled', action='store_true')
     args = parser.parse_args()
     base = Path(__file__).resolve().parent.parent
+    from engine.local_credentials import load_local_credentials
+    load_local_credentials(base)
     approval = RunApproval(args.url, args.approve_fill, args.approve_next, args.approve_history,
                            args.approve_choices, reuse_answers=args.reuse_approved_answers,
-                           upload_documents=bool(args.upload), max_steps=args.max_steps, step_urls=tuple(args.approve_step_url))
+                           upload_documents=bool(args.upload), max_steps=args.max_steps, step_urls=tuple(args.approve_step_url),
+                           open_application=args.approve_open_application)
     approval.validate()
     if args.upload and not args.approved_document_draft:
         parser.error('--upload requires an already reviewed and approved document draft')

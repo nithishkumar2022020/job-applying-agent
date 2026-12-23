@@ -76,6 +76,12 @@ def main():
             assert page.evaluate('[window.clicks,window.submissions]') == [0, 0]
             assert page.locator('#resume').evaluate_all('fields=>fields.length>0&&fields.every(field=>field.files.length===0)')
 
+        custom = '<meta charset="utf-8"><form><button type="button">Upload your résumé</button><button type="button" hidden>Add cover letter</button></form><button type="button">Attach cover letter</button>'
+        scan = load(custom)
+        assert scan['status'] == 'handoff' and scan['draft_requests'] == ['resume'] and not scan.get('fields'), scan
+        assert not load(custom + '<input type="password">').get('draft_requests')
+        checks += 2
+
         for content, filename, receipt in [
             (PDF + b'changed', 'resume.pdf', RECEIPT),
             (PDF, 'renamed.pdf', RECEIPT),

@@ -73,11 +73,11 @@ class AgentConfig:
         env = os.environ if env is None else env
         ai = (settings or {}).get('ai', {})
         provider = env.get('ROLEATLAS_AGENT_PROVIDER', 'gemini')
-        model = env.get('ROLEATLAS_AGENT_MODEL', ai.get('gemini', {}).get('model', '') if provider == 'gemini' else '')
+        model = env.get('ROLEATLAS_AGENT_MODEL', env.get('GEMINI_MODEL', ai.get('gemini', {}).get('model', '')) if provider == 'gemini' else '')
         key_name = ai.get('gemini', {}).get('api_key_env', 'GEMINI_API_KEY') if provider == 'gemini' else 'ROLEATLAS_AGENT_API_KEY'
         return cls(
             enabled=env.get('ROLEATLAS_AGENT_ENABLED') == '1', provider=provider,
-            model=model, api_key=env.get(key_name, ''),
+            model=model, api_key=env.get(key_name, env.get('GEMINI_API_KEY', '') if provider == 'gemini' else ''),
             endpoint=env.get('ROLEATLAS_AGENT_BASE_URL', ''),
             daily_calls=bounded_int(env, 'ROLEATLAS_AGENT_DAILY_CALLS', 10, 100),
             output_tokens=bounded_int(env, 'ROLEATLAS_AGENT_OUTPUT_TOKENS', 1024, 2048),

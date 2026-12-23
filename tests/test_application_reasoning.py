@@ -118,6 +118,21 @@ class ApplicationReasoningTests(unittest.TestCase):
         self.assertNotIn('synthetic-env-key', call['url'])
         self.assertNotIn('synthetic-env-key', json.dumps(call['payload']))
 
+    def test_long_dotted_authorization_key_is_sent_only_in_the_api_header(self):
+        key = 'AQ.'+'synthetic-Auth_Key.'*80
+        reasoner = self.reasoner(api_key=key)
+        self.assertTrue(reasoner.propose(draft()))
+        request = self.transport.call_args.kwargs
+        self.assertEqual(request['headers']['x-goog-api-key'], key)
+        self.assertNotIn(key, request['url'])
+        self.assertNotIn(key, json.dumps(request['payload']))
+
+    def test_dotted_key_still_rejects_header_injection(self):
+        reasoner = self.reasoner(api_key='AQ.'+'synthetic-authorization-key_'*3+'\r\nInjected: header')
+        self.assertEqual(reasoner.propose(draft()), {})
+        self.assertEqual(reasoner.last_status, 'not_configured')
+        self.transport.assert_not_called()
+
     def test_packet_only_no_private_profile_pdf_contacts_or_approved_answers(self):
         original = draft()
         snapshot = copy.deepcopy(original)
@@ -160,6 +175,40 @@ class ApplicationReasoningTests(unittest.TestCase):
             self.assertNotIn('approval_source', proposal)
             self.assertNotIn('learned', proposal)
         self.assertEqual(json.loads(json.dumps(result)), result)
+
+    def test_opaque_signature_metadata_is_not_treated_as_answer_or_returned(self):
+        value = response()
+        value['candidates'][0]['content']['parts'][0].update(thoughtSignature='opaque-signature-never-returned', thought=False)
+        self.transport.return_value = value
+        reasoner = self.reasoner()
+        result = reasoner.propose(draft())
+        self.assertTrue(result)
+        self.assertIsNone(reasoner.last_error_code)
+        self.assertNotIn('opaque-signature', json.dumps(result))
+
+    def test_provider_error_codes_are_actionable_without_response_body_or_retry(self):
+        requests = []
+        def handler(request):
+            requests.append(request)
+            return httpx.Response(429, content=b'PRIVATE PROVIDER BODY')
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        with patch('engine.application_reasoning.httpx.Client', return_value=client):
+            reasoner = self.reasoner(transport=None)
+            self.assertEqual(reasoner.propose(draft()), {})
+        self.assertEqual(reasoner.last_error_code, 'http_429')
+        self.assertEqual(len(requests), 1)
+        self.assertNotIn('PRIVATE', reasoner.last_error_code)
+
+    def test_envelope_and_fact_recipe_failures_are_distinct(self):
+        self.transport.return_value = response()
+        self.transport.return_value['candidates'][0]['content']['parts'][0]['thought'] = True
+        reasoner = self.reasoner()
+        self.assertEqual(reasoner.propose(draft()), {})
+        self.assertEqual(reasoner.last_error_code, 'invalid_response_envelope')
+        self.transport.return_value = response([recipe(facts=['invented']), recipe('unavailable', 'ask_user', [], [])])
+        reasoner = self.reasoner()
+        self.assertEqual(reasoner.propose(draft()), {})
+        self.assertEqual(reasoner.last_error_code, 'invalid_fact_recipe')
 
     def test_no_eligible_fields_or_empty_facts(self):
         value = draft()

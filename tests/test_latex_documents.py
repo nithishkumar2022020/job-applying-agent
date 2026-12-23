@@ -3,11 +3,20 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from engine.latex_documents import PREAMBLE, cover_letter_source, escape_tex, render_cover_letter, render_resume
+from engine.latex_documents import PREAMBLE, cover_letter_source, escape_tex, order_resume_bullets, render_cover_letter, render_resume
 from engine.document_pdf import render_document
 
 
 class LatexDocumentsTests(unittest.TestCase):
+    def test_reorder_only_within_supported_role_lists(self):
+        source = b'\\section*{Projects}\n\\begin{itemize}\n  \\item Tested SQL.\n  \\item Built Python APIs.\n\\end{itemize}\n'
+        skills = [dict(skill='Python', status='supported'), dict(skill='SQL', status='missing')]
+        ordered, count = order_resume_bullets(source, skills)
+        self.assertEqual(count, 1)
+        self.assertEqual(ordered.splitlines()[2:4], source.splitlines()[2:4][::-1])
+        for unchanged in (ordered, source.replace(b'Projects', b'Education'), source.replace(b'Tested SQL.', b'Tested\nSQL.')):
+            self.assertEqual(order_resume_bullets(unchanged, skills), (unchanged, 0))
+
     def setUp(self):
         self.document = dict(name='Synthetic Candidate', contact=['candidate@example.invalid'], sections=[
             dict(heading='Application for Engineer', entries=[dict(heading='', subtitle='', bullets=['Dear Hiring Team,', 'Built Python APIs & SQL tools.'])])])

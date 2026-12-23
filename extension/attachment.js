@@ -1,5 +1,5 @@
 (() => {
-  if(globalThis.RoleAtlasAttachment?.api_version===7)return;
+  if(globalThis.RoleAtlasAttachment?.api_version===8)return;
   globalThis.RoleAtlasAttachment?.cancel?.();
   let inventory=[], plan=null, timer=null, generation=0;
   const scopeTokens=new WeakMap();
@@ -118,7 +118,16 @@
     cancel();inventory=[];
     const issue=blocked();if(issue)return handoff(issue);
     inventory=[...document.querySelectorAll('input[type="file"]')].filter(usable).map(field=>({field,id:crypto.randomUUID(),signature:signature(field)}));
-    if(!inventory.length)return handoff('No supported empty native PDF field with a visible control/label was found.');
+    if(!inventory.length){
+      const draft_requests=new Set();
+      for(const control of document.querySelectorAll('button[type="button"],[role="button"]')){
+        if(!applicationScope(control)||!rendered(control)||control.matches(':disabled,[aria-disabled="true"]'))continue;
+        const caption=ApplyRules.normalize(control.getAttribute('aria-label')||control.textContent);
+        const request=caption.match(/^(?:upload|attach|add) (?:a |your )?(resume|cv|curriculum vitae|cover letter)(?: pdf)?$/);
+        if(request)draft_requests.add(request[1]==='cover letter'?'cover_letter':'resume');
+      }
+      return {...handoff('No supported empty native PDF field with a visible control/label was found.'),draft_requests:[...draft_requests]};
+    }
     return {status:'fields',fields:inventory.map(({field,id})=>({id,dom_id:field.id,label:label(field),adapter:rendered(field)?'native_file':'linked_native_file'})),message:'Choose one empty native PDF field, visible directly or linked to a visible resume/cover-letter label. Custom or occupied uploads require manual handling.'};
   }
   async function preview(request){
@@ -156,5 +165,5 @@
     }catch{return handoff('Native upload failed; review the employer page before any manual action.');}
     finally{cancelFinal();}
   }
-  globalThis.RoleAtlasAttachment={api_version:7,scan,preview,attach,cancel,applicationScope,contextStamp,matchesApprovedRole};
+  globalThis.RoleAtlasAttachment={api_version:8,scan,preview,attach,cancel,applicationScope,contextStamp,matchesApprovedRole};
 })();

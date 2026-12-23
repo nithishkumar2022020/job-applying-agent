@@ -90,6 +90,35 @@ def render_cover_letter(document, resume_source, compiler=None):
     return compile_source(cover_letter_source(document, resume_source), compiler=compiler)
 
 
+def order_resume_bullets(source, alignment):
+    patterns = [re.compile(r'(?<!\w)' + re.escape(item['skill']) + r'(?!\w)', re.I)
+                for item in alignment if item['status'] == 'supported']
+    if not patterns:
+        return source, 0
+    lines = source.decode('utf-8').splitlines(keepends=True)
+    changed = 0
+    section = ''
+    for index, line in enumerate(lines):
+        if line.strip().startswith(r'\section'):
+            section = line.strip()
+        if section not in (r'\section*{Work Experience}', r'\section*{Projects}') or line.strip() != r'\begin{itemize}':
+            continue
+        end = index + 1
+        while end < len(lines) and re.fullmatch(r'[ \t]*\\item[ \t]+[^\r\n]+(?:\r?\n)', lines[end]):
+            end += 1
+        if end >= len(lines) or lines[end].strip() != r'\end{itemize}':
+            continue
+        original = lines[index + 1:end]
+        if any(re.search(r'(?<!\\)[{}%]|\\(?:begin|end|item|newcommand)\b', bullet.lstrip()[5:]) or
+               bullet.count('$') % 2 for bullet in original):
+            continue
+        ordered = sorted(original, key=lambda bullet: -sum(bool(pattern.search(bullet)) for pattern in patterns))
+        if ordered != original:
+            lines[index + 1:end] = ordered
+            changed += 1
+    return ''.join(lines).encode('utf-8'), changed
+
+
 def render_resume(source, compiler=None):
     text = source.decode('utf-8')
     prefix, separator, body = text.partition(r'\begin{document}')

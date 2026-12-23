@@ -1125,7 +1125,50 @@ The local agent status was rechecked: still disabled/unconfigured, with no live
 provider call attempted. The key/model question remains pending; do not claim
 live Gemini or an autonomous completed real application from these results.
 
-## Verification handoff: waiting for live provider configuration
+## Live Gemini configuration and combined application verification
+
+The former credential blocker is resolved. The candidate privately configured
+the key/model, the idle backend was reloaded under its discovery lease and the
+actual local status now reports `configured:true` for `gemini-3.5-flash-lite`.
+General field-agent AI remains disabled by default; this does not grant blanket
+browser activity or unattended submission.
+
+The initial live smoke failed strict response validation; another diagnostic
+attempt failed at the provider boundary. Neither was treated as success or
+retried automatically. Compatibility handling now accepts Google's documented
+opaque signature metadata on one JSON text part, without returning signatures
+or thought text. Safe status codes distinguish provider/HTTP, timeout, envelope
+and evidence-recipe failures; no key or provider error body is logged.
+
+A subsequent bounded synthetic-only live call passed: an evidenced project
+answer remained review-required and the unknown employer question correctly
+returned missing/ask-user. The accepted response contained opaque signature
+metadata. Receipt: private
+`outputs/private-playwright-review/gemini-live-compatibility.json`.
+
+The combined intercepted browser integration also passed with one live Gemini
+request and actual LaTeX compilation: known fields first, reviewed answer reuse,
+one-page resume and cover letter, private company archive containing PDFs and
+editable sources, two selected uploads, cached/revoked draft handling, final
+review stop and a separate one-use synthetic final-click approval. No real
+employer submission or candidate resume/profile disclosure to Gemini occurred.
+The default fixture still mocks the provider; live mode requires explicit flags.
+
+Full regression at this checkpoint: 632 Python cases (two skipped) and 94
+JavaScript tests pass. A fresh Haptik pair was compiled, archived and visually
+reviewed locally, but remains unapproved/unuploaded. A read-only browser check
+confirmed its public Voice AI Engineer (Hybrid), Mumbai, full-time page and
+native application fields. Email is a text input on that site, not type=email;
+the first read-only selector timeout was not a login or vacancy-closure signal.
+The role requires strong voice/telephony experience; exact years and pay remain
+unknown. No eligibility or relocation answer was assumed.
+
+Next gate: candidate permission for the fresh real Haptik supervised trial and
+separate document/upload/final approvals. This is not yet evidence that the
+entire new Python driver completed a real employer application. The goal stays
+active; the previously submitted Sarvam role must not be repeated.
+
+## Historical verification handoff: before local provider setup
 
 Latest full regression: 553 Python tests and 86 JavaScript tests pass. The
 expanded intercepted browser journey passes, including same-session review,
@@ -1140,7 +1183,35 @@ must configure the key locally and confirm the intended model before live
 provider verification can proceed. Fresh real document/submission trials also
 retain their existing per-artifact/per-application approval boundaries.
 
-The goal is blocked on that external configuration, not marked complete.
+At that checkpoint the goal was blocked on external configuration, not complete.
+The later live Gemini verification above resolved this credential blocker;
+current remaining work is the separately approved fresh real-employer trial.
+
+## Opt-in application entry and observed verification boundary
+
+A read-only adapter scan found that Haptik keeps the native application section
+hidden until its declared `Apply Now` fragment link is opened. The driver did
+not previously automate that entry step. Added `--approve-open-application`:
+one empty same-document application section can be opened only after an exact
+preview/approval, with a unique enabled link, identifiable name/email controls
+and separate final control. It refuses existing hidden answers, role/link changes,
+disabled controls, duplicate targets, new-tab/download links and replay after an
+uncertain attempt. A narrowly proven fragment remains bound to the same document,
+target and heading; arbitrary fragment changes do not become approved URLs.
+
+The real Haptik empty section opened successfully in the read-only probe. An
+active CAPTCHA then caused the existing field/upload/wizard guards to hand off.
+Observed input/change/submit event counts were all zero, all contact inputs were
+empty and no file was selected. No CAPTCHA was solved, hidden, modified or
+bypassed, and no candidate profile was injected into the employer page.
+Private evidence: `outputs/private-playwright-review/haptik-opened-readonly-scan.json`.
+
+Validation: 22 intercepted entry-safety cases, eight native-document navigation
+cases and the existing mock application journey pass. Latest full Python suite:
+636 cases pass; JavaScript: 99 pass. The new entry cases are included in CI.
+The driver changes stay local on `gemini`. Fresh real filling still requires the
+pending candidate approval; Haptik also requires manual verification before the
+agent may proceed. Its resume/cover-letter drafts remain unapproved/unuploaded.
 Deterministic Playwright operation, local document compilation/archiving and
 the recorded Neo4j contact-only trial remain available on local `gemini`.
 No new application was submitted and nothing was pushed or deployed.

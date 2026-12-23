@@ -1,5 +1,5 @@
 (() => {
-  if(globalThis.RoleAtlasWizard?.api_version===13)return;
+  if(globalThis.RoleAtlasWizard?.api_version===14)return;
   globalThis.RoleAtlasWizard?.cancel();
   let busy=false,cancelled=false;const documentNonce=crypto.randomUUID();
   const visible=element=>{const rect=element.getBoundingClientRect();for(let parent=element;parent;parent=parent.parentElement){const style=getComputedStyle(parent);if(parent.hidden||parent.inert||parent.getAttribute('aria-hidden')==='true'||style.visibility==='hidden'||style.display==='none'||style.opacity==='0')return false;}return rect.width>1&&rect.height>1;};
@@ -43,8 +43,39 @@
     const group=element.type==='radio'?globalThis.RoleAtlasControls?.groupLabel(element):'';
     const labels=[...element.labels||[]].map(node=>{const clone=node.cloneNode(true);clone.querySelectorAll('input,textarea,select,button,[role="listbox"]').forEach(control=>control.remove());return clone.textContent.trim();}).filter(Boolean).join(' ');
     const linked=(element.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent.trim()||'').filter(Boolean).join(' ');
-    const name=group||labels||element.getAttribute('aria-label')||linked||element.name||'Unlabelled required/invalid control';
+    const name=group||labels||element.getAttribute('aria-label')||linked||freshteamCaption(element)||element.name||'Unlabelled required/invalid control';
     return element.type==='file'&&globalThis.RoleAtlasControls?.persistedAttachment(element)?name+' (employer-saved attachment detected; verify manually)':name;
+  }
+  function freshteamCaption(element){
+    const wrapper=element.closest('.form-group,.resume-upload');
+    if(!wrapper?.closest('#applicant-form')||[...wrapper.querySelectorAll('input:not([type="hidden"]),select,textarea')].filter(control=>control.type!=='file'||element.type==='file').length!==1)return '';
+    const captions=[...wrapper.querySelectorAll('label')].filter(visible);
+    if(captions.length===1)return captions[0].textContent.trim();
+    return element.type==='file'&&wrapper.matches('.resume-upload')&&/\b(?:resume|résumé|cv)\b/i.test(wrapper.innerText)?wrapper.innerText.trim():'';
+  }
+  function requiredChecklist(root,nativeControls){
+    const fields=[], seen=new Set();
+    for(const element of nativeControls){
+      if(element.disabled||element.matches(':disabled,[type="hidden"]'))continue;
+      const caption=freshteamCaption(element);
+      if(!visible(element)&&!element.willValidate&&!(caption&&visible(element.closest('.resume-upload'))))continue;
+      const invalid=element.willValidate&&!element.validity.valid||element.getAttribute('aria-invalid')==='true'||ariaMissing(element,nativeControls);
+      const required=element.required||element.getAttribute('aria-required')==='true'||/\*\s*$/.test(caption);
+      if(!required&&!invalid)continue;
+      const owner=validationOwner(element);
+      const group=element.type==='radio'&&globalThis.RoleAtlasControls?.radioGroup(element);
+      const identity=group?.length?group[0]:owner;
+      if(seen.has(identity))continue;
+      seen.add(identity);
+      const pending=element.type==='radio'?!(group?.length?group:[element]).some(control=>control.checked):
+        element.type==='checkbox'?!element.checked:element.type==='file'?!element.files?.length:
+        !String(element.value||'').trim()||element.matches('select')&&/^(?:[-\s]*choose|[-\s]*select)\b/i.test(element.selectedOptions[0]?.textContent||'');
+      fields.push({label:controlLabel(owner),kind:element.type==='file'?'document':element.type==='checkbox'?'checkbox':'answer',status:invalid||required&&pending?'needs_action':'present'});
+    }
+    for(const element of root.querySelectorAll('[aria-required="true"]:not(input,select,textarea)')){
+      if(visible(element)&&!element.matches(':disabled,[aria-disabled="true"]'))fields.push({label:controlLabel(element),kind:'widget',status:globalThis.RoleAtlasControls?.selectionConfirmed(element)?'present':'needs_action'});
+    }
+    return fields;
   }
   function stage(){
     return JSON.stringify([...document.querySelectorAll('[aria-current="step"],h1,h2,h3,legend,input:not([type="hidden"]),select,textarea')].filter(visible).slice(0,200).map(element=>[element.tagName,element.id,element.name,element.type,element.matches('h1,h2,h3,legend,[aria-current="step"]')?element.textContent.slice(0,200):'']));
@@ -130,7 +161,7 @@
     const container=next.length===1?stepScope(next[0]):finals.length===1?stepScope(finals[0]):null;
     const root=container||document;
     const nativeControls=container?.tagName==='FORM'?[...container.elements].filter(element=>element.matches('input,select,textarea')):[...root.querySelectorAll('input,select,textarea')];
-    const missing=[...new Set(nativeControls.filter(element=>!element.disabled&&(element.willValidate&&!element.validity.valid||element.getAttribute('aria-invalid')==='true'||ariaMissing(element,nativeControls))).map(validationOwner))].map(controlLabel);
+    const missing=[...new Set([...nativeControls.filter(element=>!element.disabled&&(element.willValidate&&!element.validity.valid||element.getAttribute('aria-invalid')==='true'||ariaMissing(element,nativeControls))).map(validationOwner)].map(controlLabel).concat(requiredChecklist(root,nativeControls).filter(field=>field.kind!=='widget'&&field.status==='needs_action').map(field=>field.label)))];
     const custom=[...root.querySelectorAll('[aria-required="true"]')].filter(element=>visible(element)&&!element.disabled&&element.getAttribute('aria-disabled')!=='true'&&!element.matches('input,select,textarea')&&!globalThis.RoleAtlasControls?.selectionConfirmed(element));
     const openWidgets=[...root.querySelectorAll('[role="combobox"],[aria-haspopup="listbox"]')].filter(element=>visible(element)&&globalThis.RoleAtlasControls?.linkedList(element)&&visible(RoleAtlasControls.linkedList(element)));
     if(processing(container||document.body))return {state:'needs_input',processing:true,reason:'Employer validation or processing is still in progress. No navigation while busy.',missing:[...missing,...custom.map(controlLabel),'Employer processing is still in progress']};
@@ -237,5 +268,14 @@
       }
     }finally{readiness?.disconnect?.();busy=false;}
   }
-  globalThis.RoleAtlasWizard={api_version:13,run,navigationContext,inspect:()=>{const {button,...status}=inspect();return status;},cancel:()=>{cancelled=true;globalThis.WranglerApply?.cancel();globalThis.RoleAtlasAnswerRuntime?.cancel();globalThis.RoleAtlasDocumentRun?.cancel();globalThis.RoleAtlasAttachment?.cancel();}};
+  function checklist(){
+    const {button,...step}=inspect();
+    const candidates=[...document.querySelectorAll('form,[role="form"]')].filter(form=>visible(form)&&form.querySelector('input:not([type="hidden"]),select,textarea'));
+    const freshteam=document.querySelector('#applicant-form');
+    const root=freshteam&&visible(freshteam)&&freshteam.querySelector('form')?freshteam:candidates.length===1?candidates[0]:null;
+    if(!root||!step.missing)return {ready:false,fields:[],reason:step.reason};
+    const fields=requiredChecklist(root,[...root.querySelectorAll('input,select,textarea')]);
+    return {ready:fields.length>0&&!step.missing.length&&fields.every(field=>field.status==='present')&&!step.processing&&!step.open_widget,fields,reason:step.reason};
+  }
+  globalThis.RoleAtlasWizard={api_version:14,run,navigationContext,checklist,inspect:()=>{const {button,...status}=inspect();return status;},cancel:()=>{cancelled=true;globalThis.WranglerApply?.cancel();globalThis.RoleAtlasAnswerRuntime?.cancel();globalThis.RoleAtlasDocumentRun?.cancel();globalThis.RoleAtlasAttachment?.cancel();}};
 })();

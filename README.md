@@ -4,6 +4,8 @@ Discovery is separate from application automation. Search reads public employer/
 
 ## Run locally
 
+**Private Gemini setup:** Run `.venv/bin/python main.py credentials setup` in your Terminal for hidden, one-time local key entry. Existing backends need one restart; subsequent launches load it automatically. No key is committed or exposed to the extension. See [local Gemini setup](docs/LOCAL_GEMINI_SETUP.md).
+
 **Supervised Playwright runner:** Known-fields-first filling, bounded navigation, reviewed answer reuse, approved PDF uploads and separately approved final clicks are available locally. See [setup and safety scopes](docs/PLAYWRIGHT_APPLICATION.md). Pairs retain the supplied LaTeX and archive privately by company; broad employer compatibility is still being verified.
 
 **Diagnostics and extension updates:** Source activity now includes persistent, filterable activity/error logs, history, live following and redacted NDJSON downloads. Apply assistant displays the local unpacked-extension path/version so you can load it once and reload changed files instead of downloading ZIPs repeatedly. See `docs/LOGGING_AND_EXTENSION_UPDATES.md` for limits and store-versus-local update options.

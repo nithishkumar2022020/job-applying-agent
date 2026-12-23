@@ -16,11 +16,12 @@ from engine.job_evidence import role_sections
 from engine.job_identity import canonical_url
 from engine.profile_records import validate_history
 from engine.resume_source import preserved_resume
-from engine.latex_documents import render_cover_letter, render_resume
+from engine.latex_documents import order_resume_bullets, render_cover_letter, render_resume
 from engine.document_archive import archive_draft
 
 KINDS = {'name', 'contact', 'education', 'experience', 'internship', 'project', 'skill', 'note'}
 VARIANTS = ('resume', 'cover_letter')
+RESUME_ORDER_VERSION = 1
 SKILLS = ('Python', 'FastAPI', 'RAG', 'LangChain', 'LLM', 'Java', 'JavaScript', 'TypeScript', 'SQL',
           'AWS', 'Docker', 'React', 'Node.js', 'Git', 'Kubernetes', 'PyTorch', 'TensorFlow', 'C++',
           'C#', 'Go', 'Rust', 'PostgreSQL', 'MongoDB', 'Redis', 'Azure', 'GCP')
@@ -353,7 +354,8 @@ class ApplicationDocuments:
             if preserved:
                 content, source = (preserved[0], preserved[2]) if variant == 'resume' else render_cover_letter(document, preserved[2])
                 if variant == 'resume' and preserved[3].get('compile_resume') is True:
-                    content, source = render_resume(preserved[2])
+                    ordered_source, reordered_groups = order_resume_bullets(preserved[2], alignment)
+                    content, source = render_resume(ordered_source)
             else:
                 content = render_document(document, variant)
             identifier = self.private_file(content, '.pdf')
@@ -391,7 +393,10 @@ class ApplicationDocuments:
                                 'Cover letter composed from confirmed inventory facts; resume claims were not imported or reconciled into the profile']
             if preserved[3].get('compile_resume') is True:
                 draft['resume_rendering'] = 'fresh_latex_compilation'
-                draft['changes'][0] = 'Resume freshly compiled from the pinned candidate-supplied LaTeX source; source wording and layout unchanged, not automatically tailored'
+                draft['resume_order_version'] = RESUME_ORDER_VERSION
+                draft['resume_reordered_groups'] = reordered_groups
+                draft['changes'][0] = (f'Reordered bullets within {reordered_groups} work/project lists by supported role skills; wording, headings and template preserved'
+                                       if reordered_groups else 'Freshly compiled the supplied LaTeX; no evidence-backed change to bullet order was needed or available')
             draft['warnings'].insert(0, 'Review every claim in the supplied resume separately. Inventory confirmations and omission lists do not verify its contents. It contains '+str(preserved[1]['pages'])+' page(s); no text or sections were removed to force one page.')
             if preserved[3].get('archive_root'):
                 destination, manifest = archive_draft(preserved[3]['archive_root'], identity['company'], identity['title'], draft['id'], archive_variants)
@@ -435,6 +440,8 @@ class ApplicationDocuments:
         preserved = preserved_resume(self.base, Path(self.store.path).parent)
         if draft.get('resume_source') != (preserved[1] if preserved else None):
             raise ValueError('Resume format/source changed; prepare and review a fresh document pair before automatic use.')
+        if preserved and preserved[3].get('compile_resume') is True and draft.get('resume_order_version') != RESUME_ORDER_VERSION:
+            raise ValueError('Resume tailoring changed; prepare and review a fresh document pair before automatic use.')
         inventory = self.inventory()
         if inventory['revision'] != draft['inventory_revision'] or profile_digest(self.profile()) != draft['profile_hash']:
             raise ValueError('Inventory/profile changed; this document approval is stale. Prepare a fresh draft.')

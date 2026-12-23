@@ -61,6 +61,19 @@ def main():
         assert page.evaluate('window.submissions') == 0
         assert fill(plan)['status'] == 'handoff'
 
+        for competing in (False, True):
+            setup_menu = """() => {
+                const button=document.querySelector('#degree'), menu=document.querySelector('#degrees');
+                const wrapper=document.createElement('div');wrapper.dataset.automationId='formField-degree';
+                button.before(wrapper);wrapper.append(button);menu.remove();button.removeAttribute('aria-controls');
+                button.onclick=()=>{window.opens++;button.after(menu);menu.hidden=false;COMPETING};
+            }"""
+            plan = preview(setup_menu.replace('COMPETING', "document.body.append(menu.cloneNode(true))" if competing else ''))
+            assert page.evaluate('window.opens') == 0
+            fill(plan)
+            assert page.locator('#degree').inner_text() == ('Select qualification' if competing else 'B.Tech')
+            assert page.evaluate('window.submissions') == 0
+
         plan = preview("document.querySelector('[value=US]').checked=true")
         assert all(field['adapter'] != 'radio' for field in plan['fields'])
         plan = preview()

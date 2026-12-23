@@ -27,6 +27,7 @@ from engine.continuous import ContinuousEngine, DiscoveryLease
 from engine.alerts import AlertStore
 from engine.events import EventLog, redact
 from engine.agent_assistant import AgentConfig, FieldAgent
+from engine.local_credentials import load_local_credentials
 from engine.profile_sync import ProfileSync, extension_origin as valid_extension_origin, client_origin
 from api.profile_sync import profile_sync_router
 from api.field_learning import learning_router
@@ -38,6 +39,9 @@ from engine.candidate_knowledge import CandidateKnowledge
 from engine.form_answers import FormAnswers
 from api.extension_documents import extension_documents_router
 from api.agent_assistant import agent_router
+from api.site_assistant import site_assistant_router
+from api.assistant_chat import assistant_chat_router
+from engine.job_feedback import JobFeedback
 from api.research import research_router
 from engine.research_runner import ResearchEngine
 from engine.application_documents import ApplicationDocuments
@@ -81,6 +85,7 @@ async def lifespan(application):
         EventLog(discovery).write('Local API stopped', 'warning', 'service')
 
 base_dir = Path(__file__).resolve().parent.parent
+load_local_credentials(base_dir)
 app = FastAPI(title="India job discovery", version="2.0", lifespan=lifespan)
 engine = None
 origins = ["http://localhost:8000", "http://127.0.0.1:8000"]
@@ -204,7 +209,7 @@ async def status():
 
 
 @app.get("/api/jobs")
-async def jobs(include_excluded: bool = False):
+async def jobs(include_excluded: bool = False, include_hidden: bool = False):
     profile = load_profile()
     def snapshot():
         key = (discovery.path, Path(discovery.path).stat().st_mtime_ns, include_excluded,
@@ -215,7 +220,8 @@ async def jobs(include_excluded: bool = False):
                     snapshot_cache.clear()
                 snapshot_cache[key] = discovery.snapshot(profile, include_excluded)
             return snapshot_cache[key]
-    return await asyncio.to_thread(snapshot)
+    result = await asyncio.to_thread(snapshot)
+    return await asyncio.to_thread(JobFeedback(discovery).snapshot, result, include_hidden)
 
 
 @app.get('/api/jobs/{job_id}')
@@ -225,6 +231,7 @@ async def job_detail(job_id: str):
     result = await asyncio.to_thread(discovery.get_job, job_id, load_profile())
     if result is None:
         raise HTTPException(404, 'Listing unavailable; absence is not proof that it closed')
+    result['user_feedback'] = JobFeedback.effect(result, JobFeedback(discovery).state())
     return result
 
 
@@ -549,4 +556,6 @@ app.include_router(upstream_router(base_dir,discovery))
 app.include_router(form_answers_router(lambda:FormAnswers(discovery,load_profile,ApplicationDocuments(base_dir,discovery,load_profile)),lambda:ProfileSync(discovery)))
 app.include_router(knowledge_router(lambda:CandidateKnowledge(load_profile,ApplicationDocuments(base_dir,discovery,load_profile).inventory),lambda:ProfileSync(discovery)))
 app.include_router(extension_documents_router(lambda:ApplicationDocuments(base_dir,discovery,load_profile),lambda:ProfileSync(discovery)))
+app.include_router(site_assistant_router(discovery, load_profile, update_profile, base_dir))
+app.include_router(assistant_chat_router(discovery, load_profile))
 app.mount("/", StaticFiles(directory=str(base_dir / "web"), html=True), name="static")

@@ -152,6 +152,8 @@ function jobCard(job) {
     '<div class="job-meta"><span>'+esc(salary)+'</span></div>'+(applied?'<span class="badge mint">Applied · recorded</span>':'')+(discoveredSinceVisit(job)?'<span class="badge">Discovered since your last visit</span>':'')+'<p class="match-track">'+esc(job.inclusion_reason||'Review employer requirements')+'</p><div class="skill-pills">'+(job.matched_skills||[]).slice(0,5).map(skill=>"<span>"+esc(skill)+"</span>").join("")+(!(job.matched_skills||[]).length?"<span>Graduate technical route</span>":"")+'</div>'+
     (job.active===false?'<p class="record-warning">Closed / archived: '+esc(job.closure_reason||'No longer in the active feed')+'</p>':job.freshness?.status&&job.freshness.status!=='verified'?'<p class="record-warning">'+(job.details_status==='deferred'?'Listing metadata only · description still needed':'Cached or unverified details · needs a recheck')+'</p>':'')+
     '<div class="job-evidence">'+icon("help")+'<p><b>'+review+'.</b> '+esc(important)+(notes.length>1?' <span>+'+(notes.length-1)+' checks in details.</span>':'')+'</p><span class="badge '+(job.status==="shortlisted"?"mint":job.status==="excluded"?"red":"amber")+'">'+(job.status==="shortlisted"?"Verified":"Review")+'</span></div>'+
+    (job.user_feedback?.hidden?'<p class="record-warning">Hidden by your feedback: '+esc(job.user_feedback.reason)+'</p>':'')+
+    '<div class="job-tools"><button class="text-button" data-ask-job="'+esc(job.id)+'">Ask assistant</button>'+(job.user_feedback?.hidden?'<button class="text-button" data-restore-job="'+esc(job.id)+'">Restore listing</button>':'<button class="text-button" data-irrelevant-job="'+esc(job.id)+'">Not relevant</button>')+'</div>'+
     '<div class="job-footer"><span>'+esc(checkedDate(job.freshness?.last_verified_at||job.last_checked))+' · Employer source</span>'+(!applied?'<button class="text-button" data-mark-applied="'+esc(job.id)+'">Mark applied</button>':'')+'<button class="text-button" data-preview="'+esc(job.id)+'">Quick view</button>'+(safeUrl(job.apply_url)?'<a class="apply" href="'+esc(safeUrl(job.apply_url))+'" target="_blank" rel="noopener noreferrer">'+(applied||job.active===false?'View original listing':'Apply on company site')+'</a>':'')+'</div></article>';
 }
 function empty(title,text,action="") {return '<div class="empty-state">'+icon("search")+'<h3>'+esc(title)+'</h3><p>'+esc(text)+'</p>'+action+'</div>';}
@@ -228,6 +230,8 @@ async function showJob(id,trigger=document.activeElement) {
   if(appliedJobs.has(job)) {appliedAction.className='badge mint';appliedAction.textContent='Applied · recorded (not independent portal verification)';}
   else {appliedAction.className='secondary';appliedAction.dataset.markApplied=job.id;appliedAction.textContent='Mark applied';}
   $('dialogBody').querySelector('.dialog-actions').append(appliedAction);
+  const assistantAction=document.createElement('button');assistantAction.className='secondary';assistantAction.dataset.askJob=job.id;assistantAction.textContent='Ask assistant about this job';
+  $('dialogBody').querySelector('.dialog-actions').append(assistantAction);
   if(!$('jobDialog').open)$("jobDialog").showModal();
   document.body.classList.add('dialog-open');
   const outreachSlot=$('dialogBody').querySelector('[data-outreach-slot]');

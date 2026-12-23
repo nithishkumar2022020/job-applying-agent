@@ -1,0 +1,22 @@
+.site-assistant-launcher{position:fixed;right:24px;bottom:24px;z-index:1100;box-shadow:0 5px 20px #0002;padding:12px 18px}
+.site-assistant{width:min(480px,calc(100vw - 32px));max-height:calc(100dvh - 40px);padding:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink)}
+.site-assistant::backdrop{background:#0005}
+.site-assistant header{display:flex;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid var(--line);gap:12px}
+.site-assistant header h2{font-size:1.05rem;margin:0}
+.site-assistant-content{padding:20px 24px;overflow:auto;max-height:calc(100dvh - 130px)}
+.site-assistant p{font-size:.875rem;line-height:1.65;margin:10px 0;overflow-wrap:anywhere}
+.site-assistant label{display:block;font-size:.8125rem;margin:12px 0 6px}
+.site-assistant select,.site-assistant textarea{width:100%;box-sizing:border-box;background:var(--surface);color:var(--ink)}
+.site-assistant textarea{min-height:90px;resize:vertical}
+.site-assistant .toolbar,.job-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.site-assistant-transcript{margin:16px 0;max-height:340px;overflow:auto;overscroll-behavior:contain}
+.site-assistant-message{padding:12px 0;border-top:1px solid var(--line)}
+.site-assistant-message h3{font-size:.875rem;margin:0 0 8px}
+.site-assistant-message ul{padding-left:18px;font-size:.875rem;line-height:1.7}
+.site-assistant-result{display:block;width:100%;text-align:left;margin:6px 0;background:var(--surface-2);color:var(--ink);font-size:.8125rem;padding:10px 12px}
+.site-assistant-message pre{font:inherit;font-size:.8125rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.site-assistant-small{color:var(--faint)}
+#assistantTextFiles{max-width:100%;font-size:.8125rem}
+#assistantTextPreview pre,#assistantSearchPreview{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.8125rem;background:var(--surface-2);padding:10px;border-radius:10px}
+@media(max-width:600px){.site-assistant-launcher{right:16px;bottom:16px}.site-assistant-content{padding:16px}.site-assistant header{padding:16px}}
+@media(prefers-reduced-motion:no-preference){.site-assistant[open]{animation:assistant-appear .15s ease-out}@keyframes assistant-appear{from{opacity:.7;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}}

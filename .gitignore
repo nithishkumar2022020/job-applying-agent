@@ -39,5 +39,6 @@ config/profile.yaml
 config/.profile-save-*.tmp
 data/documents/
 data/upstream/
+data/private-credentials/
 node_modules/
 outputs/
