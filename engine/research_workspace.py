@@ -43,7 +43,7 @@ def _queries(profile, round_number, candidates):
     roles = [role for role in ROLES if role.lower() in [str(item).lower() for item in selected]] or list(ROLES)
     selected = profile.get('skills_and_experience', {}).get('skills', [])
     skills = [skill for skill in SKILLS if skill.lower() in [str(item).lower() for item in selected]]
-    places = {'india': 'India', 'remote': 'Remote', 'anywhere': 'Remote', 'apac': 'APAC'}
+    places = {'india': 'India'}
     for state, aliases in STATES.items():
         places[state.lower()] = state
         places.update({alias: alias.title() for alias in aliases})

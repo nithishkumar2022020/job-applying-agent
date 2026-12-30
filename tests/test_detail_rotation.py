@@ -72,19 +72,15 @@ class DetailRotationTests(unittest.TestCase):
             self.assertEqual(self.requested[-1], fetched_id)
 
     def test_profile_hard_exclusions_save_budget_but_not_metadata(self):
-        source = dict(_excluded_states=['Telangana', 'Andhra Pradesh'], _preferred_work_types=['Hybrid', 'Onsite'])
+        source = dict(_excluded_states=['Telangana', 'Andhra Pradesh'])
         for title, location in [('AI Engineer Intern', 'Noida, India'), ('Python Engineer Apprentice', 'Noida, India'),
                                 ('Sales Engineer', 'Noida, India'), ('Technical Support Engineer', 'Noida, India'),
                                 ('Senior AI Engineer', 'Noida, India'), ('AI Engineer', 'Hyderabad, India'),
                                 ('AI Engineer', 'Visakhapatnam, India'), ('AI Engineer', 'Remote, India'),
-                                ('Python Engineer', 'London, UK')]:
+                                ('AI Engineer', 'Remote - Global'), ('Python Engineer', 'London, UK')]:
             with self.subTest(title=title, location=location):
                 self.assertFalse(detail_candidate(title, location, source, 'id'))
-        default_source = dict()
-        self.assertTrue(detail_candidate('AI Engineer', 'Hyderabad, India', default_source, 'id'))
-        self.assertTrue(detail_candidate('AI Engineer', 'Remote, India', default_source, 'id'))
-        self.assertTrue(detail_candidate('AI Engineer', 'Remote - Global', default_source, 'id'))
-        self.assertFalse(detail_candidate('AI Engineer', 'Remote - US Only', default_source, 'id'))
+        self.assertTrue(detail_candidate('GenAI / Agentic AI Specialists', 'Bengaluru, India', source, 'id'))
         self.assertTrue(detail_candidate('GenAI / Agentic AI Specialists', 'Pune, India', source, 'id'))
         self.assertTrue(detail_candidate('Associate Engineer', 'Noida, India', source, 'id'))
 

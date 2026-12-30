@@ -35,45 +35,38 @@ class RefinementTests(unittest.TestCase):
     def setUp(self):
         self.default_profile = yaml.safe_load((BASE_DIR / 'config/profile.example.yaml').read_text())
 
-    def test_hyderabad_and_remote_and_fullstack_ai_shortlist_under_default_profile(self):
-        hyd_job = asdict(Job(
+    def test_bengaluru_onsite_fullstack_ai_shortlists_while_telangana_and_remote_are_excluded(self):
+        blr_job = asdict(Job(
             source='Fixture',
             source_kind='greenhouse',
-            external_id='hyd-1',
+            external_id='blr-1',
             title='AI Engineer (Python + React)',
             company='Fixture AI',
-            location='Hyderabad, Telangana, India',
+            location='Bengaluru, Karnataka, India',
             description='Build production RAG & LLM agents with Python, FastAPI, TypeScript, and React. 0-1 years experience. B.Tech in Electronics or related field.',
             apply_url='https://job-boards.greenhouse.io/fixture/jobs/101',
             salary_text='INR 1200000 per annum',
             work_mode='hybrid',
             employment_type='FullTime',
         ))
-        hyd_job['category'] = 'product'
-        res_hyd = assess(hyd_job, self.default_profile)
-        self.assertEqual(res_hyd['status'], 'shortlisted')
-        self.assertIn('Telangana', res_hyd['states'])
-        self.assertIn('React', res_hyd['matched_skills'])
+        blr_job['category'] = 'product'
+        res_blr = assess(blr_job, self.default_profile)
+        self.assertEqual(res_blr['status'], 'shortlisted')
+        self.assertIn('Karnataka', res_blr['states'])
+        self.assertIn('React', res_blr['matched_skills'])
 
-        remote_job = asdict(Job(
-            source='Fixture',
-            source_kind='ashby',
-            external_id='rem-1',
-            title='Generative AI Engineer',
-            company='Global AI',
-            location='Remote - Global',
-            description='Build LLM inference and PyTorch pipelines. 0-2 years experience. Full time.',
-            apply_url='https://jobs.ashbyhq.com/globalai/abc-123',
-            salary_text='INR 1800000 per annum',
-            work_mode='remote',
-            employment_type='FullTime',
-        ))
-        remote_job['category'] = 'product'
-        res_rem = assess(remote_job, self.default_profile)
-        self.assertNotEqual(res_rem['status'], 'excluded')
+        # Telangana-only (Hyderabad) and Andhra Pradesh MUST be excluded
+        for excluded_loc in ('Hyderabad, Telangana, India', 'Secunderabad, India', 'Visakhapatnam, Andhra Pradesh, India'):
+            hyd_job = dict(blr_job, external_id='hyd-1', location=excluded_loc)
+            res_hyd = assess(hyd_job, self.default_profile)
+            self.assertEqual(res_hyd['status'], 'excluded', msg=excluded_loc)
+            self.assertTrue(any('Excluded state' in r for r in res_hyd['reasons']))
 
-        us_only = dict(remote_job, location='Remote - United States')
-        self.assertEqual(assess(us_only, self.default_profile)['status'], 'excluded')
+        # Remote / WFH / Global-Remote MUST be excluded
+        for rem_loc, rem_mode in (('Remote, India', 'remote'), ('Remote - Global', 'remote'), ('Bengaluru, India', 'remote'), ('Work from home, India', '')):
+            rem_job = dict(blr_job, external_id='rem-1', location=rem_loc, work_mode=rem_mode)
+            res_rem = assess(rem_job, self.default_profile)
+            self.assertEqual(res_rem['status'], 'excluded', msg=f'{rem_loc}/{rem_mode}')
 
     def test_two_to_four_years_experience_is_soft_review_not_hard_excluded(self):
         for years_text in ('2+ years experience.', '2-4 years experience.', '3 years experience.', '4 years experience.'):
@@ -123,8 +116,8 @@ class RefinementTests(unittest.TestCase):
             if url.endswith('/robots.txt'):
                 return FakeResp(200, b'User-agent: *\nAllow: /\n')
             if url.endswith('/jobs'):
-                return FakeResp(200, {'jobPostings': [{'title': 'AI Software Engineer', 'externalPath': '/job/Hyderabad/AI-Engineer_JR100', 'locationsText': 'Hyderabad, India'}]})
-            return FakeResp(200, {'jobPostingInfo': {'jobDescription': '<p>Build Python RAG microservices. 1-2 years experience.</p>', 'location': 'Hyderabad, India', 'timeType': 'Full time'}})
+                return FakeResp(200, {'jobPostings': [{'title': 'AI Software Engineer', 'externalPath': '/job/Bengaluru/AI-Engineer_JR100', 'locationsText': 'Bengaluru, India'}]})
+            return FakeResp(200, {'jobPostingInfo': {'jobDescription': '<p>Build Python RAG microservices. 1-2 years experience.</p>', 'location': 'Bengaluru, India', 'timeType': 'Full time'}})
 
         import openroles
         source = {'name': 'CrowdStrike Workday', 'company': 'CrowdStrike', 'kind': 'openroles', 'target': 'workday:crowdstrike.wd5/crowdstrikecareers', 'queries': ['India'], 'detail_limit': 5}
@@ -142,7 +135,7 @@ class RefinementTests(unittest.TestCase):
             src = {'name': 'Fixture', 'kind': 'greenhouse', 'enabled': True, 'category': 'product'}
             store.save_source(src, [Job(
                 source='Fixture', source_kind='greenhouse', external_id='1',
-                title='AI Engineer', company='Fixture', location='Hyderabad, India',
+                title='AI Engineer', company='Fixture', location='Bengaluru, India',
                 description='Python and RAG. 0-1 years experience.', apply_url='https://job-boards.greenhouse.io/fixture/jobs/1',
             )], self.default_profile)
             snap1 = store.snapshot(self.default_profile)

@@ -25,9 +25,9 @@ work_authorization:
 career_details:
   target_roles: [AI Engineer, Generative AI Engineer, Machine Learning Engineer, Full Stack Engineer, Python Backend Engineer, Graduate Software Engineer]
   role_keywords: [generative ai, genai, machine learning, ai engineer, applied ai, llm, artificial intelligence, rag, prompt engineer, agentic ai]
-  preferred_work_types: [Remote, Hybrid, Onsite]
-  preferred_locations: [Hyderabad, Bengaluru, Pune, Chennai, India, Remote]
-  excluded_states: []
+  preferred_work_types: [Hybrid, Onsite]
+  preferred_locations: [India, Bengaluru, Pune, Mumbai, Chennai, Gurugram, Noida]
+  excluded_states: [Telangana, Andhra Pradesh]
   current_notice_period_days: 0
   current_ctc_inr: null
   expected_ctc_inr: null

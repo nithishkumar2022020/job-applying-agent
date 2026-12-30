@@ -142,18 +142,14 @@ def detail_candidate(title, location, source, external_id, employment_type=''):
         return False
     if not (SOFTWARE.search(screened) or re.search(r'\bengineer\b|\b(?:ai|ml|llm|rag)\b', screened, re.I)):
         return False
-    preferred_modes = source.get('_preferred_work_types')
-    remote_allowed = True if not preferred_modes else ('remote' in {str(m).lower().replace('-', '').replace(' ', '') for m in preferred_modes})
-    is_remote_loc = bool(re.search(r'\bremote\b|work from home', location, re.I))
-    if is_remote_loc and not remote_allowed:
+    if re.search(r'\bremote\b|work from home', location, re.I):
         return False
     places = locate_cities(location)
     states = {place['state'] for place in places}
-    if states and states.issubset(set(source.get('_excluded_states', []))):
+    excluded_states = set(source.get('_excluded_states', ['Telangana', 'Andhra Pradesh']))
+    if states and states.issubset(excluded_states):
         return False
-    has_foreign_lock = bool(FOREIGN_ONLY_LOCATION_RE.search(location) and not re.search(r'\b(india|apac|global|worldwide|anywhere)\b', location, re.I))
-    is_eligible_remote = bool(remote_allowed and GLOBAL_REMOTE_LOCATION_RE.search(location) and not has_foreign_lock)
-    if not states and not re.search(r'\bindia\b', location, re.I) and not is_eligible_remote:
+    if not states and not re.search(r'\bindia\b', location, re.I):
         return False
     recent = source.get('_recent_detail_titles', {}).get(str(external_id))
     return recent != clean_text(title)
@@ -495,7 +491,9 @@ def fetch_workday_cxs_fallback(source: dict[str, Any], tenant: str, dc: str, sit
         loc = clean_text(post.get("locationsText") or "India")
         if not title:
             continue
-        if not (re.search(r"\bindia\b", loc, re.I) or locate_cities(loc) or GLOBAL_REMOTE_LOCATION_RE.search(loc)):
+        if re.search(r"\bremote\b|work from home", loc, re.I):
+            continue
+        if not (re.search(r"\bindia\b", loc, re.I) or locate_cities(loc)):
             continue
         ext_id = ext_path.rsplit("/", 1)[-1] or ext_path
         apply_url = f"https://{host}/{site}{ext_path}"

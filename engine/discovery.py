@@ -23,8 +23,8 @@ from engine.events import EventLog
 from engine.role_relevance import role_relevance, screening_title, ece_role, solution_duty, specialist_mismatch
 
 CATEGORIES = ['product', 'mnc', 'fintech', 'private_equity', 'mid_size', 'public_sector', 'small', 'startup', 'unknown']
-ASSESSMENT_VERSION = 22
-PREFERRED_HUB_STATES = frozenset({'Telangana', 'Karnataka', 'Maharashtra', 'Tamil Nadu', 'Delhi', 'Haryana', 'Uttar Pradesh'})
+ASSESSMENT_VERSION = 23
+PREFERRED_HUB_STATES = frozenset({'Karnataka', 'Maharashtra', 'Tamil Nadu', 'Delhi', 'Haryana', 'Uttar Pradesh', 'Chandigarh'})
 DEFAULT_CANDIDATE_SKILLS = [
     'Python', 'TypeScript', 'JavaScript', 'React', 'Next.js', 'FastAPI', 'Node.js',
     'SQL', 'LLMs', 'LLM', 'RAG', 'PyTorch', 'ONNX Runtime', 'LangChain', 'MCP',
@@ -79,13 +79,9 @@ def assess(job, profile):
     map_locations = locate_cities(job.get('location', ''), job.get('work_mode', ''))
     states = list(dict.fromkeys(states + [place['state'] for place in map_locations]))
     reasons, warnings = [], []
-    mode, mode_facts, mode_conflict = workplace_evidence(job, sections)
-    allowed_modes = [item.lower().replace('-', '').replace(' ', '') for item in career.get('preferred_work_types', ['Remote', 'Hybrid', 'Onsite'])]
-    has_foreign_lock = bool(FOREIGN_ONLY_LOCATION_RE.search(location) and not re.search(r'\b(india|apac|global|worldwide|anywhere)\b', location, re.I))
-    is_global_remote = bool((GLOBAL_REMOTE_LOCATION_RE.search(location) or mode == 'remote') and not has_foreign_lock and 'remote' in allowed_modes)
-    if not states and not re.search(r'\bindia\b', location) and not is_global_remote:
+    if not states and not re.search(r'\bindia\b', location):
         reasons.append('Indian job location not confirmed')
-    excluded = career.get('excluded_states', [])
+    excluded = career.get('excluded_states', ['Telangana', 'Andhra Pradesh'])
     excluded_locations = [state for state in states if state in excluded]
     allowed_locations = [state for state in states if state not in excluded]
     mixed_locations = bool(excluded_locations and allowed_locations)
@@ -99,10 +95,13 @@ def assess(job, profile):
         warnings.append('Conflicting title and listing locations; review the actual office/city before applying')
         facts.append(evidence('location', job.get('location', ''), job.get('location', ''), job, 'listing_field'))
         facts.append(evidence('location', title_states, title, job, 'role_title'))
+    mode, mode_facts, mode_conflict = workplace_evidence(job, sections)
     facts += mode_facts
     if mode_conflict:
         warnings.append('Conflicting employer work-arrangement statements; manual review required')
-    if mode != 'unknown' and mode not in allowed_modes:
+    allowed_modes = [item.lower().replace('-', '').replace(' ', '') for item in career.get('preferred_work_types', ['Hybrid', 'Onsite'])]
+    is_remote_location = bool(re.search(r'\b(remote|work from home|wfh|anywhere|worldwide)\b', location, re.I))
+    if (mode != 'unknown' and mode not in allowed_modes) or ('remote' not in allowed_modes and is_remote_location and not allowed_locations):
         reasons.append('Work arrangement does not match profile')
     if mode == 'unknown':
         warnings.append('Hybrid/on-site arrangement unconfirmed; not a confirmed office match')
@@ -204,7 +203,7 @@ def assess(job, profile):
         warnings.append('Customer-facing AI solutions role; verify prompt/deployment scope against preferred engineering work')
     facts.append(evidence('role_relevance', track, title + ': ' + (solution_fact.group() if solution_fact else role_context), job, 'role_title_and_text'))
     office_fit = minimum is not None and minimum <= experience and mode in ('onsite', 'hybrid') and not mode_conflict and not alternative and not mixed_locations and not location_conflict and not reasons and any(item['origin'] != 'legacy_field' for item in mode_facts)
-    hub_bonus = 5 if (any(state in PREFERRED_HUB_STATES for state in states) or is_global_remote) else 0
+    hub_bonus = 5 if any(state in PREFERRED_HUB_STATES for state in allowed_locations) else 0
     raw_score = (50 if ai_role else 0) + min(len(matches) * 5, 40) + (10 if junior else 0) + hub_bonus - exp_score_penalty
     return dict(assessment_version=ASSESSMENT_VERSION, states=states, allowed_location_states=allowed_locations, excluded_location_states=excluded_locations, mixed_locations=mixed_locations, work_mode=mode, map_locations=map_locations, matched_skills=matches, minimum_years=minimum,
                 description_sections=sections, evidence=facts, match_track=track, inclusion_reason=inclusion, office_experience_confirmed=office_fit,
@@ -304,9 +303,8 @@ class DiscoveryStore:
     def detail_context(self, source, profile):
         runtime = dict(source)
         career = (profile or {}).get('career_details', {})
-        runtime['_excluded_states'] = list(career.get('excluded_states', []))
-        if 'preferred_work_types' in career:
-            runtime['_preferred_work_types'] = list(career.get('preferred_work_types', []))
+        runtime['_excluded_states'] = list(career.get('excluded_states', ['Telangana', 'Andhra Pradesh']))
+        runtime['_preferred_work_types'] = list(career.get('preferred_work_types', ['Hybrid', 'Onsite']))
         try:
             refresh_hours = max(0, min(168, float(source.get('detail_refresh_hours', 24))))
         except (ValueError, TypeError):
@@ -438,7 +436,7 @@ class DiscoveryStore:
             career = profile.get('career_details', {})
             education = profile.get('education', {})
             experience = profile.get('skills_and_experience', {})
-            preferences = dict(excluded_states=career.get('excluded_states', []), preferred_work_types=career.get('preferred_work_types', ['Remote', 'Hybrid', 'Onsite']),
+            preferences = dict(excluded_states=career.get('excluded_states', ['Telangana', 'Andhra Pradesh']), preferred_work_types=career.get('preferred_work_types', ['Hybrid', 'Onsite']),
                                minimum_ctc_inr=career.get('minimum_ctc_inr'), full_time_months=experience.get('full_time_months'),
                                maximum_required_years=career.get('maximum_required_years', 3), salary_floor_exempt_categories=career.get('salary_floor_exempt_categories', ['mnc', 'product']),
                                notice_period_days=career.get('current_notice_period_days'), degree=education.get('degree'),
