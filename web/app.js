@@ -238,7 +238,12 @@ async function showJob(id,trigger=document.activeElement) {
   if(outreachSlot){
     Promise.resolve().then(()=>{if(!globalThis.RoleAtlasOutreachHandoff)throw Error('Reload the updated page to prepare an outreach link.');return RoleAtlasOutreachHandoff.prepare(job);}).then(prepared=>{
       if(!outreachSlot.isConnected||dialogJobId!==id)return;
-      const anchor=document.createElement('a');anchor.className='secondary';anchor.textContent='Draft company outreach';anchor.href=prepared.url;anchor.target='_blank';anchor.rel='noopener noreferrer';outreachSlot.replaceChildren(anchor);
+      const bar=document.createElement('div');bar.className='toolbar';
+      if(prepared.resumeMakerUrl){
+        const rmAnchor=document.createElement('a');rmAnchor.className='apply';rmAnchor.textContent='Open in ResumeMaker';rmAnchor.href=prepared.resumeMakerUrl;rmAnchor.target='_blank';rmAnchor.rel='noopener noreferrer';bar.append(rmAnchor);
+      }
+      const anchor=document.createElement('a');anchor.className='secondary';anchor.textContent='Draft company outreach';anchor.href=prepared.url;anchor.target='_blank';anchor.rel='noopener noreferrer';bar.append(anchor);
+      outreachSlot.replaceChildren(bar);
     }).catch(error=>{if(outreachSlot.isConnected)outreachSlot.textContent=error.message;});
   }
 }

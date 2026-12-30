@@ -21,7 +21,7 @@ class LLMRouter:
         self.secondary_provider = ai_config.get("secondary_provider", "groq")
         self.enable_cache = ai_config.get("enable_cache", True)
 
-        self.gemini_model = ai_config.get("gemini", {}).get("model", "gemini-2.0-flash")
+        self.gemini_model = ai_config.get("gemini", {}).get("model", "gemini-2.5-flash")
         self.gemini_key = os.getenv(ai_config.get("gemini", {}).get("api_key_env", "GEMINI_API_KEY"), "")
 
         self.groq_model = ai_config.get("groq", {}).get("model", "llama-3.3-70b-versatile")

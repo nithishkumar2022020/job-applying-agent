@@ -6,8 +6,8 @@ personal:
   email: ''
   phone: ''
   phone_country_code: '+91'
-  city: ''
-  state: ''
+  city: Hyderabad
+  state: Telangana
   country: India
   postal_code: ''
   address_line1: ''
@@ -23,25 +23,25 @@ work_authorization:
   current_citizenship: Indian
   work_visa_status: Citizen
 career_details:
-  target_roles: [Generative AI Engineer, AI Engineer, Machine Learning Engineer, Python Backend Engineer, Graduate Software Engineer]
+  target_roles: [AI Engineer, Generative AI Engineer, Machine Learning Engineer, Full Stack Engineer, Python Backend Engineer, Graduate Software Engineer]
   role_keywords: [generative ai, genai, machine learning, ai engineer, applied ai, llm, artificial intelligence, rag, prompt engineer, agentic ai]
-  preferred_work_types: [Hybrid, Onsite]
-  preferred_locations: [India]
-  excluded_states: [Telangana, Andhra Pradesh]
+  preferred_work_types: [Remote, Hybrid, Onsite]
+  preferred_locations: [Hyderabad, Bengaluru, Pune, Chennai, India, Remote]
+  excluded_states: []
   current_notice_period_days: 0
   current_ctc_inr: null
   expected_ctc_inr: null
   expected_compensation: null
   minimum_ctc_inr: 500000
-  stretch_years: 1
-  maximum_required_years: 1
+  stretch_years: 3
+  maximum_required_years: 3
   salary_floor_exempt_categories: [mnc, product]
   currency: INR
 skills_and_experience:
-  total_years_experience: 0.5
+  total_years_experience: 1.0
   full_time_months: 6
   internship_months_minimum: 6
-  skills: [Python, PyTorch, RAG, Agentic AI, MCP, LangChain, LoRA, QLoRA, Unsloth, Ollama, vLLM, Milvus, BM25, FastAPI, AWS, Azure Container Apps, Docker, ONNX Runtime, LLM evaluation, ASR, speaker diarization]
+  skills: [Python, TypeScript, JavaScript, React, Next.js, FastAPI, Node.js, SQL, LLMs, LLM, RAG, PyTorch, ONNX Runtime, LangChain, MCP, Agentic AI, Docker, AWS, Azure, Azure Container Apps, LoRA, QLoRA, Unsloth, Ollama, vLLM, Milvus, BM25, LLM evaluation, ASR, speaker diarization]
   skill_years: {}
 education:
   degree: Bachelor of Technology

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -11,10 +12,10 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 from urllib.parse import urlparse
 
-from engine.company_feeds import CONNECTORS, contains_term, result_for, SourceResult
+from engine.company_feeds import CONNECTORS, FOREIGN_ONLY_LOCATION_RE, GLOBAL_REMOTE_LOCATION_RE, contains_term, result_for, SourceResult
 from engine.geography import locate_cities
 from engine.job_evidence import role_sections, skill_evidence, experience_evidence, workplace_evidence, employment_evidence, annual_compensation, evidence, parse_date, qualification_evidence
 from engine.job_identity import scope_key, job_identity, decorate
@@ -22,7 +23,13 @@ from engine.events import EventLog
 from engine.role_relevance import role_relevance, screening_title, ece_role, solution_duty, specialist_mismatch
 
 CATEGORIES = ['product', 'mnc', 'fintech', 'private_equity', 'mid_size', 'public_sector', 'small', 'startup', 'unknown']
-ASSESSMENT_VERSION = 21
+ASSESSMENT_VERSION = 22
+PREFERRED_HUB_STATES = frozenset({'Telangana', 'Karnataka', 'Maharashtra', 'Tamil Nadu', 'Delhi', 'Haryana', 'Uttar Pradesh'})
+DEFAULT_CANDIDATE_SKILLS = [
+    'Python', 'TypeScript', 'JavaScript', 'React', 'Next.js', 'FastAPI', 'Node.js',
+    'SQL', 'LLMs', 'LLM', 'RAG', 'PyTorch', 'ONNX Runtime', 'LangChain', 'MCP',
+    'Agentic AI', 'Docker', 'AWS', 'Azure',
+]
 STATES = {
     'Delhi': ['delhi', 'new delhi'], 'Haryana': ['gurgaon', 'gurugram', 'haryana'],
     'Uttar Pradesh': ['noida', 'lucknow', 'uttar pradesh'], 'Chandigarh': ['chandigarh'],
@@ -58,8 +65,10 @@ def assessment_fingerprint(profile):
 
 
 def assess(job, profile):
+    profile = profile or {}
     career = profile.get('career_details', {})
-    skills = profile.get('skills_and_experience', {}).get('skills', [])
+    raw_skills = profile.get('skills_and_experience', {}).get('skills')
+    skills = raw_skills if isinstance(raw_skills, list) and raw_skills else DEFAULT_CANDIDATE_SKILLS
     title = screening_title(job['title'], job.get('company', '')).lower()
     role_job = dict(job, title=title)
     sections = role_sections(job)
@@ -70,9 +79,13 @@ def assess(job, profile):
     map_locations = locate_cities(job.get('location', ''), job.get('work_mode', ''))
     states = list(dict.fromkeys(states + [place['state'] for place in map_locations]))
     reasons, warnings = [], []
-    if not states and not re.search(r'\bindia\b', location):
+    mode, mode_facts, mode_conflict = workplace_evidence(job, sections)
+    allowed_modes = [item.lower().replace('-', '').replace(' ', '') for item in career.get('preferred_work_types', ['Remote', 'Hybrid', 'Onsite'])]
+    has_foreign_lock = bool(FOREIGN_ONLY_LOCATION_RE.search(location) and not re.search(r'\b(india|apac|global|worldwide|anywhere)\b', location, re.I))
+    is_global_remote = bool((GLOBAL_REMOTE_LOCATION_RE.search(location) or mode == 'remote') and not has_foreign_lock and 'remote' in allowed_modes)
+    if not states and not re.search(r'\bindia\b', location) and not is_global_remote:
         reasons.append('Indian job location not confirmed')
-    excluded = career.get('excluded_states', ['Telangana', 'Andhra Pradesh'])
+    excluded = career.get('excluded_states', [])
     excluded_locations = [state for state in states if state in excluded]
     allowed_locations = [state for state in states if state not in excluded]
     mixed_locations = bool(excluded_locations and allowed_locations)
@@ -86,11 +99,9 @@ def assess(job, profile):
         warnings.append('Conflicting title and listing locations; review the actual office/city before applying')
         facts.append(evidence('location', job.get('location', ''), job.get('location', ''), job, 'listing_field'))
         facts.append(evidence('location', title_states, title, job, 'role_title'))
-    mode, mode_facts, mode_conflict = workplace_evidence(job, sections)
     facts += mode_facts
     if mode_conflict:
         warnings.append('Conflicting employer work-arrangement statements; manual review required')
-    allowed_modes = [item.lower().replace('-', '').replace(' ', '') for item in career.get('preferred_work_types', ['Hybrid', 'Onsite'])]
     if mode != 'unknown' and mode not in allowed_modes:
         reasons.append('Work arrangement does not match profile')
     if mode == 'unknown':
@@ -108,7 +119,7 @@ def assess(job, profile):
             facts.append(evidence('seniority', 'senior', senior_role.group(), job))
             break
     matches = [item['value'] for item in facts if item['field'] == 'skill']
-    role_keywords = career.get('role_keywords', ['generative ai', 'genai', 'machine learning', 'ai engineer', 'llm', 'artificial intelligence', 'rag'])
+    role_keywords = career.get('role_keywords', ['generative ai', 'genai', 'machine learning', 'ai engineer', 'llm', 'artificial intelligence', 'rag', 'agentic ai'])
     ai_role = any(contains_term(title, role) for role in role_keywords)
     minimum, experience_facts, alternative = experience_evidence(job, sections)
     junior = minimum == 0 or bool(re.search(r'fresher|graduate|trainee|entry.level|junior|associate|new grad|\bintern\b', title))
@@ -116,8 +127,11 @@ def assess(job, profile):
     role_context = ' '.join(section['heading'] + ': ' + section['text'] for section in sections if section['kind'] != 'company')
     technical, stack_fit, role_exclusion = role_relevance(title, role_context, matches, ai_role)
     role_exclusion = role_exclusion or specialist_mismatch(title, sections, skills)
+    explicit_max_years = career.get('maximum_required_years')
+    max_years = explicit_max_years if isinstance(explicit_max_years, (int, float)) and not isinstance(explicit_max_years, bool) else career.get('stretch_years', 3)
+    soft_ceiling_years = max(max_years, 4) if max_years >= 3 else max_years
     broader_fit = technical and category in ['mnc', 'product', 'fintech', 'private_equity'] and (
-        junior or (minimum is not None and minimum <= 1) or (minimum is None and ece_role(title, role_context)))
+        junior or (minimum is not None and minimum <= max(1, max_years)) or (minimum is None and ece_role(title, role_context)))
     if role_exclusion:
         reasons.append(role_exclusion)
     if not technical or not (stack_fit or broader_fit):
@@ -138,6 +152,7 @@ def assess(job, profile):
     experience_profile = profile.get('skills_and_experience', {})
     full_time_months = experience_profile.get('full_time_months')
     experience = full_time_months / 12 if isinstance(full_time_months, (int, float)) and not isinstance(full_time_months, bool) and full_time_months >= 0 else experience_profile.get('total_years_experience', 0.5)
+    exp_score_penalty = 0
     if minimum is None:
         warnings.append('Experience eligibility not confirmed')
         unclear_range = re.search(r'\b\d+\s*[-–]\s*\d+\b[^.!?]{0,240}\bExperience level\s*:', job.get('description', ''), re.I) if job.get('source_kind') == 'smartrecruiters' else None
@@ -145,10 +160,14 @@ def assess(job, profile):
             warnings.append('Unlabelled numeric range in listing metadata; required experience needs manual review (units not confirmed)')
             facts.append(evidence('experience', None, unclear_range.group(), job, 'listing_metadata'))
     elif minimum > experience:
-        if minimum > min(1, career.get('maximum_required_years', career.get('stretch_years', 1))):
+        if minimum > soft_ceiling_years:
             reasons.append(f'Requires {minimum:g}+ years; only {experience:g} full-time years verified')
+        elif minimum > max_years:
+            warnings.append(f'Soft stretch (2-4 yrs band): requires {minimum:g}+ years versus {experience:g} full-time; review fit before applying')
+            exp_score_penalty = 15
         else:
             warnings.append(f'Stretch: requires {minimum:g} years versus {experience:g} full-time; internship not counted as full-time')
+            exp_score_penalty = min(12, max(0, int((minimum - max(1, experience)) * 4)))
     annual_salary, salary_fact = annual_compensation(job)
     if salary_fact:
         facts.append(salary_fact)
@@ -185,29 +204,42 @@ def assess(job, profile):
         warnings.append('Customer-facing AI solutions role; verify prompt/deployment scope against preferred engineering work')
     facts.append(evidence('role_relevance', track, title + ': ' + (solution_fact.group() if solution_fact else role_context), job, 'role_title_and_text'))
     office_fit = minimum is not None and minimum <= experience and mode in ('onsite', 'hybrid') and not mode_conflict and not alternative and not mixed_locations and not location_conflict and not reasons and any(item['origin'] != 'legacy_field' for item in mode_facts)
+    hub_bonus = 5 if (any(state in PREFERRED_HUB_STATES for state in states) or is_global_remote) else 0
+    raw_score = (50 if ai_role else 0) + min(len(matches) * 5, 40) + (10 if junior else 0) + hub_bonus - exp_score_penalty
     return dict(assessment_version=ASSESSMENT_VERSION, states=states, allowed_location_states=allowed_locations, excluded_location_states=excluded_locations, mixed_locations=mixed_locations, work_mode=mode, map_locations=map_locations, matched_skills=matches, minimum_years=minimum,
                 description_sections=sections, evidence=facts, match_track=track, inclusion_reason=inclusion, office_experience_confirmed=office_fit,
                 annual_salary_inr=annual_salary, salary_floor_exempt=salary_exempt, employment_fit=employment,
                 reasons=reasons, warnings=warnings, status='excluded' if reasons else 'review' if warnings else 'shortlisted',
-                score=(50 if ai_role else 0) + min(len(matches) * 5, 40) + (10 if junior else 0) +
-                (5 if any(state in list(STATES)[:8] for state in states) else 0))
+                score=max(0, raw_score))
 
 
 class DiscoveryStore:
     def __init__(self, path):
         self.path = str(path)
+        self._cache_lock = Lock()
+        self._generation = 0
+        self._records_cache: dict[tuple, tuple[list[dict], dict[str, dict]]] = {}
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as connection:
             connection.executescript('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, source TEXT, data TEXT); CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, data TEXT);')
 
+    def invalidate_cache(self):
+        with self._cache_lock:
+            self._generation += 1
+            self._records_cache.clear()
+
     @contextmanager
     def connect(self):
         connection = sqlite3.connect(self.path, timeout=30)
+        before_changes = connection.total_changes
         try:
             with connection:
                 yield connection
         finally:
+            mutated = connection.total_changes != before_changes
             connection.close()
+            if mutated:
+                self.invalidate_cache()
 
     def meta(self, key, value=None):
         with self.connect() as connection:
@@ -216,6 +248,19 @@ class DiscoveryStore:
                 return value
             row = connection.execute('SELECT data FROM meta WHERE key=?', (key,)).fetchone()
             return json.loads(row[0]) if row else None
+
+    def _cache_token(self, fingerprint):
+        mtime_ns = 0
+        if self.path != ':memory:' and not self.path.startswith('file::memory:'):
+            try:
+                mtime_ns = Path(self.path).stat().st_mtime_ns
+            except OSError:
+                mtime_ns = 0
+        with sqlite3.connect(self.path, timeout=30) as connection:
+            row_count, max_rowid = connection.execute('SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM jobs').fetchone()
+            src_row = connection.execute("SELECT COALESCE( data, '' ) FROM meta WHERE key='sources'").fetchone()
+        src_digest = hashlib.md5((src_row[0] if src_row else '').encode('utf-8')).hexdigest()
+        return (self._generation, mtime_ns, row_count, max_rowid, src_digest, fingerprint)
 
     def save_source(self, source, jobs, profile):
         checked = now()
@@ -258,7 +303,10 @@ class DiscoveryStore:
 
     def detail_context(self, source, profile):
         runtime = dict(source)
-        runtime['_excluded_states'] = list(profile.get('career_details', {}).get('excluded_states', ['Telangana', 'Andhra Pradesh']))
+        career = (profile or {}).get('career_details', {})
+        runtime['_excluded_states'] = list(career.get('excluded_states', []))
+        if 'preferred_work_types' in career:
+            runtime['_preferred_work_types'] = list(career.get('preferred_work_types', []))
         try:
             refresh_hours = max(0, min(168, float(source.get('detail_refresh_hours', 24))))
         except (ValueError, TypeError):
@@ -284,11 +332,11 @@ class DiscoveryStore:
         runtime['_recent_detail_urls'] = recent_urls
         return runtime
 
-    def _records(self, profile=None):
+    def _build_records(self, profile=None, fingerprint=None):
         with self.connect() as connection:
             jobs = [json.loads(row[0]) for row in connection.execute('SELECT data FROM jobs')]
-        fingerprint = assessment_fingerprint(profile) if profile is not None else None
         changed = []
+        now_utc = datetime.now(timezone.utc)
         for job in jobs:
             if job.get('source_kind') == 'greenhouse' and not job.get('source_updated_at'):
                 job['source_updated_at'], job['posted_at'] = job.get('posted_at'), None
@@ -297,7 +345,7 @@ class DiscoveryStore:
                 job['assessment_fingerprint'] = fingerprint
                 changed.append(job)
             expiry = parse_date(job.get('valid_through'))
-            if expiry and expiry <= datetime.now(timezone.utc) and job.get('active'):
+            if expiry and expiry <= now_utc and job.get('active'):
                 job.update(active=False, closure_reason='Advertised expiry has passed', closed_at=now())
                 if job not in changed:
                     changed.append(job)
@@ -310,6 +358,7 @@ class DiscoveryStore:
         for job in jobs:
             groups.setdefault(job_identity(job), []).append(job)
         merged = []
+        lookup: dict[str, dict] = {}
         checks = self.meta('sources') or {}
         for identity, group in groups.items():
             canonical = index.get(identity) or next((aliases[job['id']] for job in group if job['id'] in aliases), None) or min(job['id'] for job in group)
@@ -338,15 +387,43 @@ class DiscoveryStore:
                     item['work_mode'] = 'unknown'
                 if item['status'] == 'shortlisted':
                     item['status'] = 'review'
-            merged.append(decorate(item, checks))
+            decorated = decorate(item, checks)
+            merged.append(decorated)
+            lookup[decorated['id']] = decorated
+            for alias_id in decorated.get('aliases', []):
+                lookup[alias_id] = decorated
         if index != previous_index:
             self.meta('canonical_index', index)
         if aliases != previous_aliases:
             self.meta('job_aliases', aliases)
-        return merged
+        return merged, lookup
+
+    def _cached_bundle(self, profile=None):
+        fingerprint = assessment_fingerprint(profile) if profile is not None else None
+        token = self._cache_token(fingerprint)
+        with self._cache_lock:
+            cached = self._records_cache.get(token)
+            if cached is not None:
+                # Verify no job expiry crossed now_utc while cached
+                now_utc = datetime.now(timezone.utc)
+                if not any(j.get('active') and (exp := parse_date(j.get('valid_through'))) and exp <= now_utc for j in cached[0]):
+                    return cached
+        merged, lookup = self._build_records(profile, fingerprint)
+        fresh_token = self._cache_token(fingerprint)
+        with self._cache_lock:
+            if len(self._records_cache) >= 6:
+                self._records_cache.clear()
+            self._records_cache[fresh_token] = (merged, lookup)
+        return merged, lookup
+
+    def _records(self, profile=None):
+        merged, _ = self._cached_bundle(profile)
+        return copy.deepcopy(merged)
 
     def get_job(self, job_id, profile=None):
-        return next((job for job in self._records(profile) if job['id'] == job_id or job_id in job.get('aliases', [])), None)
+        _, lookup = self._cached_bundle(profile)
+        found = lookup.get(job_id)
+        return copy.deepcopy(found) if found is not None else None
 
     def snapshot(self, profile=None, include_excluded=False):
         jobs = self._records(profile)
@@ -361,9 +438,9 @@ class DiscoveryStore:
             career = profile.get('career_details', {})
             education = profile.get('education', {})
             experience = profile.get('skills_and_experience', {})
-            preferences = dict(excluded_states=career.get('excluded_states', []), preferred_work_types=career.get('preferred_work_types', []),
+            preferences = dict(excluded_states=career.get('excluded_states', []), preferred_work_types=career.get('preferred_work_types', ['Remote', 'Hybrid', 'Onsite']),
                                minimum_ctc_inr=career.get('minimum_ctc_inr'), full_time_months=experience.get('full_time_months'),
-                               maximum_required_years=career.get('maximum_required_years', 1), salary_floor_exempt_categories=career.get('salary_floor_exempt_categories', ['mnc', 'product']),
+                               maximum_required_years=career.get('maximum_required_years', 3), salary_floor_exempt_categories=career.get('salary_floor_exempt_categories', ['mnc', 'product']),
                                notice_period_days=career.get('current_notice_period_days'), degree=education.get('degree'),
                                specialization=education.get('field_of_study'), graduation_year=education.get('graduation_year'),
                                skills=experience.get('skills', []))
@@ -459,4 +536,13 @@ def scan_sources(base_dir, store, profile, stop=None, notify=None, source_config
     from engine.employers import export_employers
     if (Path(base_dir) / 'config/employers.json').exists():
         export_employers(base_dir, store)
+    push_enabled = os.environ.get('ROLEATLAS_PUSH_RESUMEMAKER', '').strip().lower() in ('1', 'true', 'yes')
+    if push_enabled:
+        try:
+            from engine.resumemaker_bridge import DEFAULT_RESUMEMAKER_URL, push_jobs_to_resumemaker
+            target_url = os.environ.get('RESUMEMAKER_SIDECAR_URL', DEFAULT_RESUMEMAKER_URL)
+            bridge_report = push_jobs_to_resumemaker(store, profile=profile, target_url=target_url, snapshot=snapshot)
+            logs.write('Synced candidate jobs with ResumeMaker sidecar', 'info', 'bridge', run_id=run_id, details=bridge_report)
+        except Exception as error:
+            logs.write(f'ResumeMaker bridge sync skipped: {type(error).__name__}', 'warning', 'bridge', run_id=run_id)
     return snapshot

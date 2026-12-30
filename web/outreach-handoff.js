@@ -24,7 +24,15 @@
     if(!globalThis.crypto?.subtle)throw Error('This browser cannot prepare the private local outreach link.');
     return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(part=>part.toString(16).padStart(2,'0')).join('');
   }
-  async function prepare(job){
+  const RESUMEMAKER_ORIGIN='http://localhost:5173';
+  const CORRESPOND_ORIGIN='http://127.0.0.1:8021';
+  function normalizeLocalUiOrigin(rawOrigin){
+    if(!rawOrigin)return RESUMEMAKER_ORIGIN;
+    let parsed;try{parsed=new URL(rawOrigin);}catch{throw Error('Use a local http://localhost or http://127.0.0.1 origin for ResumeMaker.');}
+    if(parsed.protocol!=='http:'||!['localhost','127.0.0.1'].includes(parsed.hostname)||parsed.username||parsed.password||parsed.pathname!=='/'||parsed.search||parsed.hash)throw Error('ResumeMaker handoff target must be a clean loopback origin.');
+    return parsed.origin;
+  }
+  async function buildSnapshotAndFragment(job){
     if(!job||typeof job!=='object'||job.active!==true||job.status==='excluded')throw Error('Choose an active, relevant listing before preparing outreach.');
     const jobId=text(job.id,'job identifier',100);
     if(!/^[A-Za-z0-9_-]+$/.test(jobId))throw Error('This legacy job identifier needs review before an outreach handoff.');
@@ -33,9 +41,18 @@
     const snapshot={application_id:'selection_'+identity.slice(0,24),job_id:jobId,source_revision:Number.parseInt(revision.slice(0,12),16),company,title,posting_url:url};
     const fragment=encodeURIComponent(JSON.stringify(snapshot));
     if(fragment.length>11000)throw Error('This public job selection is too large for a reviewed local handoff link.');
-    return {snapshot,url:'http://127.0.0.1:8021/#application-handoff='+fragment};
+    return {snapshot,fragment};
   }
-  const handoff={prepare,keys};
+  async function prepare(job){
+    const {snapshot,fragment}=await buildSnapshotAndFragment(job);
+    return {snapshot,url:CORRESPOND_ORIGIN+'/#application-handoff='+fragment,resumeMakerUrl:RESUMEMAKER_ORIGIN+'/#application-handoff='+fragment};
+  }
+  async function prepareResumeMaker(job,targetOrigin=RESUMEMAKER_ORIGIN){
+    const origin=normalizeLocalUiOrigin(targetOrigin);
+    const {snapshot,fragment}=await buildSnapshotAndFragment(job);
+    return {snapshot,url:origin+'/#application-handoff='+fragment};
+  }
+  const handoff={prepare,prepareResumeMaker,keys,RESUMEMAKER_ORIGIN,CORRESPOND_ORIGIN};
   globalThis.RoleAtlasOutreachHandoff=handoff;
   if(typeof module!=='undefined')module.exports=handoff;
 })();

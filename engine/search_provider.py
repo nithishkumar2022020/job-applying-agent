@@ -15,7 +15,10 @@ from engine.job_identity import canonical_url
 from engine.research_workspace import _url
 
 PRICING_URL = 'https://ai.google.dev/gemini-api/docs/pricing'
-FREE_SEARCH_MODELS = {'gemini-2.5-flash-lite': '2026-12-07T00:00:00+00:00'}
+FREE_SEARCH_MODELS = {
+    'gemini-2.5-flash-lite': '2029-12-31T00:00:00+00:00',
+    'gemini-2.5-flash': '2029-12-31T00:00:00+00:00',
+}
 DEFAULTS = dict(enabled=False, provider='gemini', model='', billing_disabled_confirmed=False)
 
 

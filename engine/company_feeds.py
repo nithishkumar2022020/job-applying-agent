@@ -3,7 +3,9 @@ from __future__ import annotations
 import html
 import json
 import re
+import urllib.error
 import urllib.request
+import urllib.robotparser
 import os
 import time
 from threading import Lock
@@ -15,8 +17,51 @@ from typing import Any
 from engine.role_relevance import COMMERCIAL, SUPPORT, UNRELATED, SOFTWARE, screening_title
 
 USER_AGENT = "WranglerDiscovery/1.0 (+https://github.com/nithishkumar2022020/job-applying-agent)"
+WORKDAY_BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 REQUEST_TIMES = {}
 REQUEST_LOCK = Lock()
+WORKDAY_SHARD_RE = re.compile(r'(?:^|\.)(wd\d{1,3})\.myworkday(?:jobs|site)\.com$', re.I)
+WORKDAY_TARGET_RE = re.compile(
+    r'^(?:workday:)?(?:https?://)?(?P<tenant>[a-z0-9][a-z0-9-]*)\.(?P<dc>wd\d{1,3})(?:\.myworkdayjobs\.com)?/(?:[a-z]{2}-[A-Za-z]{2}/)?(?P<site>[A-Za-z0-9][A-Za-z0-9_-]*)',
+    re.I,
+)
+GLOBAL_REMOTE_LOCATION_RE = re.compile(r'\b(remote|work from home|wfh|anywhere|worldwide|global|distributed|apac|asia[- ]pacific)\b', re.I)
+FOREIGN_ONLY_LOCATION_RE = re.compile(
+    r'\b(us|usa|united states|u\.s\.a?\.?|uk|united kingdom|london|england|canada|toronto|vancouver|germany|berlin|munich|france|paris|europe|eu only|emea|latam|brazil|mexico|australia|sydney|melbourne|japan|tokyo|korea|seoul|israel|tel aviv|poland|spain|netherlands|amsterdam|ireland|dublin)\b',
+    re.I,
+)
+WORKDAY_ROBOTS_CACHE: dict[str, tuple[float, int, str]] = {}
+
+
+def rate_limit_key(url_or_host: str) -> str:
+    host = (urlsplit(url_or_host).hostname if '://' in url_or_host else url_or_host).strip().lower()
+    shard = WORKDAY_SHARD_RE.search(host)
+    if shard:
+        return f"{shard.group(1).lower()}.myworkdayjobs.com"
+    return host
+
+
+def pace_request(url_or_host: str, min_interval: float | None = None) -> None:
+    key = rate_limit_key(url_or_host)
+    if not key:
+        return
+    is_workday = key.endswith('.myworkdayjobs.com')
+    if min_interval is None:
+        if is_workday:
+            min_interval = float(os.environ.get('ROLEATLAS_WORKDAY_INTERVAL_SEC', '1.25'))
+        elif os.environ.get('ROLEATLAS_BACKGROUND') == '1':
+            min_interval = 2.0
+        else:
+            min_interval = float(os.environ.get('ROLEATLAS_FOREGROUND_INTERVAL_SEC', '0.0'))
+    if min_interval <= 0:
+        return
+    with REQUEST_LOCK:
+        clock = time.monotonic()
+        scheduled = max(clock, REQUEST_TIMES.get(key, 0.0) + min_interval)
+        REQUEST_TIMES[key] = scheduled
+    wait_sec = scheduled - clock
+    if wait_sec > 0:
+        time.sleep(wait_sec)
 
 @dataclass(slots=True)
 class Job:
@@ -97,13 +142,18 @@ def detail_candidate(title, location, source, external_id, employment_type=''):
         return False
     if not (SOFTWARE.search(screened) or re.search(r'\bengineer\b|\b(?:ai|ml|llm|rag)\b', screened, re.I)):
         return False
-    if re.search(r'\bremote\b|work from home', location, re.I):
+    preferred_modes = source.get('_preferred_work_types')
+    remote_allowed = True if not preferred_modes else ('remote' in {str(m).lower().replace('-', '').replace(' ', '') for m in preferred_modes})
+    is_remote_loc = bool(re.search(r'\bremote\b|work from home', location, re.I))
+    if is_remote_loc and not remote_allowed:
         return False
     places = locate_cities(location)
     states = {place['state'] for place in places}
     if states and states.issubset(set(source.get('_excluded_states', []))):
         return False
-    if not states and not re.search(r'\bindia\b', location, re.I):
+    has_foreign_lock = bool(FOREIGN_ONLY_LOCATION_RE.search(location) and not re.search(r'\b(india|apac|global|worldwide|anywhere)\b', location, re.I))
+    is_eligible_remote = bool(remote_allowed and GLOBAL_REMOTE_LOCATION_RE.search(location) and not has_foreign_lock)
+    if not states and not re.search(r'\bindia\b', location, re.I) and not is_eligible_remote:
         return False
     recent = source.get('_recent_detail_titles', {}).get(str(external_id))
     return recent != clean_text(title)
@@ -121,13 +171,7 @@ def clean_text(value: Any) -> str:
     return re.sub(r"\s+", " ", value).strip()
 
 def request_bytes(url: str) -> bytes:
-    if os.environ.get('ROLEATLAS_BACKGROUND') == '1':
-        with REQUEST_LOCK:
-            host = urlsplit(url).hostname
-            clock = time.monotonic()
-            scheduled = max(clock, REQUEST_TIMES.get(host, 0) + 2)
-            REQUEST_TIMES[host] = scheduled
-        time.sleep(max(0, scheduled-clock))
+    pace_request(url)
     request = urllib.request.Request(
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json, application/rss+xml, application/xml, text/xml"},
@@ -356,12 +400,190 @@ def fetch_career_pages(source: dict[str, Any]) -> list[Job]:
         ))
     return jobs
 
+def parse_workday_target(target: str) -> tuple[str, str, str] | None:
+    m = WORKDAY_TARGET_RE.match((target or "").strip())
+    if not m or m.group("site").lower() in ("wday", "en-us"):
+        return None
+    return m.group("tenant").lower(), m.group("dc").lower(), m.group("site")
+
+
+def _workday_robots_explicit_disallow(host: str, cxs_path: str) -> str | None:
+    cached = WORKDAY_ROBOTS_CACHE.get(host)
+    now_mono = time.monotonic()
+    if cached and now_mono - cached[0] < 3600:
+        status, body = cached[1], cached[2]
+    else:
+        pace_request(host)
+        req = urllib.request.Request(
+            f"https://{host}/robots.txt",
+            headers={"User-Agent": WORKDAY_BROWSER_UA, "Accept": "text/plain,*/*"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                status = resp.status
+                body = resp.read(256_000).decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as err:
+            status, body = err.code, ""
+            err.close()
+        except Exception:
+            status, body = 0, ""
+        if status not in (429, 503):
+            WORKDAY_ROBOTS_CACHE[host] = (now_mono, status, body)
+
+    if status == 200 and body:
+        rp = urllib.robotparser.RobotFileParser()
+        rp.parse(body.splitlines())
+        if not rp.can_fetch("*", cxs_path):
+            return f"robots.txt on {host} explicitly disallows {cxs_path}"
+    return None
+
+
+def fetch_workday_cxs_fallback(source: dict[str, Any], tenant: str, dc: str, site: str) -> SourceResult:
+    from engine.geography import locate_cities
+    from engine.job_evidence import description_sections
+
+    host = f"{tenant}.{dc}.myworkdayjobs.com"
+    cxs_jobs_path = f"/wday/cxs/{tenant}/{site}/jobs"
+    disallow = _workday_robots_explicit_disallow(host, cxs_jobs_path)
+    if disallow:
+        raise ValueError(disallow)
+
+    queries = list(source.get("queries") or ["India", "AI Engineer", "Software Engineer"])
+    raw_postings: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    headers = {
+        "User-Agent": WORKDAY_BROWSER_UA,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Origin": f"https://{host}",
+    }
+
+    search_terms = ["India"] + [q for q in queries[:3] if q.lower() != "india"]
+    for term in search_terms:
+        pace_request(host)
+        payload = json.dumps({"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": term}).encode("utf-8")
+        req = urllib.request.Request(f"https://{host}{cxs_jobs_path}", data=payload, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read(4_000_000).decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as err:
+            code = err.code
+            err.close()
+            if code in (429, 503):
+                errors.append(f"Workday CXS rate-limited (HTTP {code}) on query '{term}'")
+                break
+            errors.append(f"Workday CXS HTTP {code} on query '{term}'")
+            continue
+        except Exception as err:
+            errors.append(f"Workday CXS error on '{term}': {str(err)[:160]}")
+            continue
+
+        for post in data.get("jobPostings") or []:
+            ext_path = str(post.get("externalPath") or "").strip()
+            if not ext_path.startswith("/job/"):
+                continue
+            raw_postings.setdefault(ext_path, post)
+        if len(raw_postings) >= 60:
+            break
+
+    if not raw_postings and errors:
+        raise ValueError("; ".join(errors))
+
+    jobs_by_id: dict[str, Job] = {}
+    for ext_path, post in raw_postings.items():
+        title = clean_text(post.get("title"))
+        loc = clean_text(post.get("locationsText") or "India")
+        if not title:
+            continue
+        if not (re.search(r"\bindia\b", loc, re.I) or locate_cities(loc) or GLOBAL_REMOTE_LOCATION_RE.search(loc)):
+            continue
+        ext_id = ext_path.rsplit("/", 1)[-1] or ext_path
+        apply_url = f"https://{host}/{site}{ext_path}"
+        jobs_by_id[ext_path] = Job(
+            source=source["name"],
+            source_kind="openroles",
+            external_id=ext_id,
+            title=title,
+            company=clean_text(source.get("company", source["name"])),
+            location=loc,
+            description="",
+            apply_url=apply_url,
+            company_type=source.get("company_type", "unknown"),
+            company_size=source.get("company_size", "unknown"),
+            details_status="deferred",
+        )
+
+    wanted = [
+        (ext_path, j) for ext_path, j in jobs_by_id.items()
+        if detail_candidate(j.title, j.location, source, j.external_id)
+    ]
+    wanted.sort(key=lambda pair: (pair[1].external_id in source.get("_known_detail_ids", []), role_priority(pair[1].title)))
+    fetched_details = 0
+    detail_cap = max(0, min(25, int(source.get("detail_limit", 15))))
+
+    for ext_path, job_obj in wanted[:detail_cap]:
+        pace_request(host)
+        detail_url = f"https://{host}/wday/cxs/{tenant}/{site}{ext_path}"
+        req = urllib.request.Request(
+            detail_url,
+            headers={"User-Agent": WORKDAY_BROWSER_UA, "Accept": "application/json"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                detail = json.loads(resp.read(4_000_000).decode("utf-8", errors="replace"))
+            info = detail.get("jobPostingInfo") or {}
+            raw_html = str(info.get("jobDescription") or "")
+            if raw_html:
+                job_obj.description = clean_text(raw_html)
+                job_obj.description_sections = description_sections(raw_html)
+                job_obj.details_status = "available"
+                job_obj.employment_type = clean_text(info.get("timeType"))
+                if info.get("location"):
+                    locs = [str(info["location"])] + [str(x) for x in (info.get("additionalLocations") or []) if x]
+                    job_obj.location = clean_text("; ".join(locs))
+                if info.get("externalUrl"):
+                    job_obj.apply_url = str(info["externalUrl"])
+                fetched_details += 1
+        except Exception as err:
+            errors.append(f"Detail {job_obj.external_id}: {str(err)[:140]}")
+
+    result_list = list(jobs_by_id.values())
+    deferred = sum(not j.description for j in result_list)
+    return SourceResult(
+        result_list,
+        listings_complete=not errors,
+        details_complete=deferred == 0 and not errors,
+        coverage_scope="bounded_search",
+        discovered_count=len(result_list),
+        fetched_detail_count=fetched_details,
+        deferred_count=deferred,
+        errors=errors,
+    )
+
+
 def fetch_openroles(source: dict[str, Any]) -> list[Job]:
     try:
         import openroles
+        from openroles import _http as openroles_http
     except ImportError as error:
         raise ValueError("Install public employer connector: pip install openroles==0.5.1") from error
-    openroles.configure(user_agent=USER_AGENT)
+    cache_dir = os.environ.get("ROLEATLAS_FEED_CACHE")
+    if cache_dir:
+        os.makedirs(cache_dir, exist_ok=True)
+        openroles.configure(user_agent=USER_AGENT, cache_dir=cache_dir)
+    else:
+        openroles.configure(user_agent=USER_AGENT)
+
+    wd_target = parse_workday_target(str(source.get("target") or ""))
+    if wd_target:
+        tenant, dc, site = wd_target
+        wd_host = f"{tenant}.{dc}.myworkdayjobs.com"
+        pace_request(wd_host)
+        wd_delay = float(os.environ.get("ROLEATLAS_WORKDAY_INTERVAL_SEC", "1.25"))
+        if wd_delay > 0:
+            openroles_http._DELAYS[wd_host] = max(openroles_http._DELAYS.get(wd_host, 0.0), wd_delay)
+
     from openroles.discover import parse
     board = parse(source['target'])
     if board and board.ats == 'careersite':
@@ -371,14 +593,27 @@ def fetch_openroles(source: dict[str, Any]) -> list[Job]:
         listings = openroles.fetch(source["target"], country="India", details=False,
                                    workday_queries=source.get("queries"), report=report)
     except openroles.BoardError as error:
-        raise ValueError(str(error)) from error
+        err_text = str(error)
+        if wd_target and re.search(r"HTTP\s*(?:429|503)|asked to slow down|robots\.txt.*could not be read", err_text, re.I):
+            backoff = float(os.environ.get("ROLEATLAS_WORKDAY_BACKOFF_SEC", "1.5"))
+            if backoff > 0:
+                time.sleep(backoff)
+            return fetch_workday_cxs_fallback(source, *wd_target)
+        raise ValueError(err_text) from error
     listing_errors = [str(value) for value in report.values() if value.get('error') or value.get('listing_errors')]
+    if wd_target and not listings and any(re.search(r"HTTP\s*(?:429|503)|asked to slow down|robots\.txt.*could not be read", e, re.I) for e in listing_errors):
+        backoff = float(os.environ.get("ROLEATLAS_WORKDAY_BACKOFF_SEC", "1.5"))
+        if backoff > 0:
+            time.sleep(backoff)
+        return fetch_workday_cxs_fallback(source, *wd_target)
     wanted = [item for item in listings if not item.description and detail_candidate(item.title, item.location, source, item.id)]
     wanted.sort(key=lambda item: (item.id in source.get('_known_detail_ids', []), role_priority(item.title)))
     selected = {item.id for item in wanted[:max(0, min(150, int(source.get('detail_limit', 40))))]}
     detail_report = {}
     errors = list(listing_errors)
     if selected:
+        if wd_target:
+            pace_request(f"{wd_target[0]}.{wd_target[1]}.myworkdayjobs.com")
         try:
             detailed = openroles.fetch(source['target'], country='India', details=lambda item: item.id in selected,
                                       workday_queries=source.get('queries'), report=detail_report)

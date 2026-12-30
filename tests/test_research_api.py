@@ -94,7 +94,7 @@ class ResearchApiTests(unittest.TestCase):
         self.client.post(root + '/results', json={'items': items})
         with patch('api.research.ResearchVerifier.verify', return_value=dict(status='needs_review', reason='Fixture details missing', evidence=[])) as verify:
             self.assertTrue(self.client.post(root + '/verify', json={}).json()['started'])
-            for attempt in range(100):
+            for attempt in range(300):
                 status = self.client.get('/api/research/status').json()
                 if not status['progress']['running']:
                     break

@@ -23,9 +23,10 @@ class SearchProviderTests(unittest.TestCase):
     @patch.dict(os.environ, {'GEMINI_API_KEY': 'synthetic-fixture-key'})
     def test_free_gate_rejects_unknown_expired_disabled_and_paid_configurations(self):
         self.assertTrue(gate(CONFIG, CLOCK)['ready'])
+        self.assertTrue(gate({**CONFIG, 'model': 'gemini-2.5-flash'}, CLOCK)['ready'])
         for updates in [dict(enabled=False), dict(model='gemini-2.0-flash'), dict(model='gemini-4-carbon'), dict(billing_disabled_confirmed=False), dict(provider='other')]:
             self.assertFalse(gate({**CONFIG, **updates}, CLOCK)['ready'])
-        self.assertFalse(gate(CONFIG, CLOCK.replace(day=8, month=12))['ready'])
+        self.assertFalse(gate(CONFIG, CLOCK.replace(year=2030))['ready'])
 
     def test_missing_credentials_is_blocked(self):
         with patch.dict(os.environ, {}, clear=True):

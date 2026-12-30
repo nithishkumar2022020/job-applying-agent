@@ -42,3 +42,13 @@ test('archived/excluded jobs, oversized or private-shaped identities are rejecte
 test('oversized encoded fragments do not create unusable local links',async()=>{
   await assert.rejects(handoff.prepare({...job,apply_url:'https://careers.example.com/jobs/'+'界'.repeat(1800)}),/too large/);
 });
+
+test('ResumeMaker local UI handoff link targets port 5173 and rejects non-loopback origins',async()=>{
+  const prepared=await handoff.prepare(job);
+  const rmTarget=new URL(prepared.resumeMakerUrl);
+  assert.equal(rmTarget.origin,'http://localhost:5173');
+  assert.deepEqual(JSON.parse(decodeURIComponent(rmTarget.hash.split('=')[1])),prepared.snapshot);
+  const direct=await handoff.prepareResumeMaker(job,'http://127.0.0.1:5173');
+  assert.equal(new URL(direct.url).origin,'http://127.0.0.1:5173');
+  await assert.rejects(handoff.prepareResumeMaker(job,'https://evil.example.com'));
+});

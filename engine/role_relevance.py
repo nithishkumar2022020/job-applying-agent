@@ -27,13 +27,18 @@ SPECIALIST_STACKS = (
 
 def specialist_mismatch(title, sections, profile_skills):
     saved = ' ; '.join(profile_skills)
+    ai_or_ml_title = bool(re.search(r'\b(ai|genai|generative ai|llm|machine learning|ml|rag|agentic)\b', title, re.I))
     for label, pattern in SPECIALIST_STACKS:
         if re.search(pattern, saved, re.I):
             continue
-        if label == 'front-end development' and re.search(r'\b(?:angular|react|vue|javascript|typescript)\b', saved, re.I):
+        if label == 'React' and re.search(r'\b(?:next\.?js|react)\b', saved, re.I):
             continue
-        if re.search(pattern, title, re.I):
+        if label == 'front-end development' and re.search(r'\b(?:angular|react|next\.?js|vue|javascript|typescript)\b', saved, re.I):
+            continue
+        if re.search(pattern, title, re.I) and not (ai_or_ml_title and label in ('React', 'front-end development')):
             return f'Specialist stack mismatch: {label} role; this specialisation is not in the saved profile'
+        if ai_or_ml_title and label in ('React', 'front-end development', 'Java'):
+            continue
         for section in sections:
             if section['kind'] in ('company', 'preferred'):
                 continue

@@ -29,7 +29,7 @@ ai:
   enable_cache: true
   cache_db_path: "data/cache_qa.db"
   gemini:
-    model: "gemini-2.0-flash"
+    model: "gemini-2.5-flash"
     api_key_env: "GEMINI_API_KEY"
   groq:
     model: "llama-3.3-70b-versatile"

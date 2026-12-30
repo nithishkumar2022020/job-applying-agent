@@ -23,7 +23,7 @@ class ResumeSync:
 
         ai_config = settings.get("ai", {})
         self.gemini_key = os.getenv(ai_config.get("gemini", {}).get("api_key_env", "GEMINI_API_KEY"), "")
-        self.gemini_model = ai_config.get("gemini", {}).get("model", "gemini-2.0-flash")
+        self.gemini_model = ai_config.get("gemini", {}).get("model", "gemini-2.5-flash")
 
     def _compute_hash(self) -> str:
         if not self.resume_path.exists():
